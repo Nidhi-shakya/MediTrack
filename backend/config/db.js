@@ -1,7 +1,4 @@
 const dns = require('dns');
-try {
-  dns.setServers(['8.8.8.8', '8.8.4.4']);
-} catch (e) {}
 const mongoose = require('mongoose');
 
 let isConnected = false;
@@ -9,6 +6,12 @@ let fallbackMode = false;
 
 const connectDB = async () => {
   const uri = process.env.MONGODB_URI;
+
+  if (uri && uri.startsWith('mongodb+srv://') && process.platform === 'win32') {
+    try {
+      dns.setServers(['8.8.8.8', '8.8.4.4']);
+    } catch (e) {}
+  }
 
   if (!uri || uri.includes('cluster0.abcde.mongodb.net')) {
     console.log('----------------------------------------------------------------');

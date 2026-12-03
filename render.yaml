@@ -5,13 +5,25 @@ services:
     plan: free
     buildCommand: npm --prefix frontend install && npm --prefix frontend run build && npm --prefix backend install
     startCommand: node backend/server.js
+    healthCheckPath: /api/status
     envVars:
       - key: PORT
         value: 5000
-      - key: STAFF_PIN
-        value: 1234
       - key: NODE_ENV
         value: production
+      - key: RECEPTION_PIN
+        value: 1234
+      - key: DOCTOR_PIN
+        value: 1234
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: JWT_ACCESS_EXPIRES_IN
+        value: 15m
+      - key: JWT_REFRESH_EXPIRES_IN
+        value: 7d
+      - key: CLIENT_URL
+        sync: false
       - key: MONGODB_URI
         sync: false
-

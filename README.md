@@ -70,10 +70,10 @@ flowchart TD
 ## 🔒 Security Architecture & Role-Based Access Control (RBAC)
 
 ### 1. Authentication Layer
-- **Cryptographic Signing:** Signed using `jsonwebtoken` (HMAC-SHA256) with dynamic secure runtime fallback.
-- **Credential Storage:** Staff PINs and passwords are never stored in plain text; all credentials are encrypted using `bcryptjs` with 10 salt rounds.
-- **Brute Force Protection:** Login endpoint `/api/auth/login` is protected with `express-rate-limit` (15 requests per 15 min window).
-- **Session Lifecycle:** Tokens expire in 8 hours (`JWT_EXPIRES_IN=8h`). The client context automatically catches `TOKEN_EXPIRED` (HTTP 401), clears storage, and redirects to the sign-in modal.
+- **Cryptographic Signing & Refresh Tokens:** Short-lived JWT Access Tokens (`JWT_ACCESS_EXPIRES_IN=15m`) paired with 7-day JWT Refresh Tokens (`JWT_REFRESH_EXPIRES_IN=7d`) signed with `jsonwebtoken` (HMAC-SHA256). Refresh tokens are hashed with SHA-256 and rotated on `POST /api/auth/refresh` (with revocation on `POST /api/auth/logout`).
+- **Credential Storage:** Staff PINs and passwords are never stored in plain text; all credentials are hashed using `bcryptjs` with 10 salt rounds (including Mongoose `pre('save')` enforcement and `POST /api/auth/change-password`).
+- **Brute Force & API Rate Limiting:** Login endpoint `/api/auth/login` (15 requests / 15 min), refresh endpoint `/api/auth/refresh` (30 requests / 15 min), and the global `/api` router (300 requests / 15 min) are protected with `express-rate-limit`.
+- **Automatic Session Renewal:** When a protected request receives HTTP `401`, the React client automatically calls `/api/auth/refresh` to rotate tokens and seamlessly retries the request without logging the user out until the refresh token expires or is revoked.
 
 ### 2. Authorization Permission Matrix
 
@@ -81,7 +81,10 @@ flowchart TD
 |---|:---:|:---:|:---:|:---:|---|
 | `/api/patients/public-queue` | `GET` | ✅ Allowed (Masked) | ✅ Allowed | ✅ Allowed | Privacy-safe live queue board |
 | `/api/patients` | `POST` | ✅ Allowed | ✅ Allowed | ✅ Allowed | Register appointment & triage |
-| `/api/auth/login` | `POST` | ✅ Allowed | ✅ Allowed | ✅ Allowed | Bcrypt verify PIN & return JWT |
+| `/api/auth/login` | `POST` | ✅ Allowed | ✅ Allowed | ✅ Allowed | Bcrypt verify PIN & issue Access + Refresh JWT |
+| `/api/auth/refresh` | `POST` | ✅ Allowed | ✅ Allowed | ✅ Allowed | Rotate Refresh Token & issue new Access JWT |
+| `/api/auth/logout` | `POST` | ✅ Allowed | ✅ Allowed | ✅ Allowed | Revoke Refresh Token & clear session |
+| `/api/auth/change-password` | `POST` | ❌ 401 Blocked | ✅ Allowed | ✅ Allowed | Update & bcrypt-hash staff PIN/password |
 | `/api/patients` | `GET` | ❌ 401 Blocked | ✅ Allowed (Full Data) | ✅ Allowed (Full Data) | Full clinical patient roster |
 | `/api/patients/call-next` | `POST` | ❌ 401 Blocked | ✅ Allowed | ✅ Allowed | Call next highest-urgency token |
 | `/api/patients/:id` | `PUT` | ❌ 401 Blocked | ✅ Allowed | ✅ Allowed | Advance consultation status |
@@ -189,27 +192,54 @@ Time:        22.698 s
 
 ---
 
-## ⚙️ Environment Variables (`backend/.env.example`)
+## ⚙️ Environment Variables
 
 ```env
 # Server Port & Mode
 PORT=5000
 NODE_ENV=production
 
-# JWT Signing Key
+# JWT Access & Refresh Token Configuration
 JWT_SECRET=replace_with_a_secure_random_string_in_production
-JWT_EXPIRES_IN=8h
+JWT_REFRESH_SECRET=replace_with_a_separate_refresh_secret
+JWT_ACCESS_EXPIRES_IN=15m
+JWT_REFRESH_EXPIRES_IN=7d
 
 # MongoDB Cloud Connection (Optional - defaults to In-Memory Fallback)
-MONGODB_URI=mongodb+srv://<username>:<password>@cluster0.mongodb.net/meditrack?retryWrites=true&w=majority
+MONGODB_URI=mongodb+srv://<username>:<password>@cluster0.mongodb.net/meditrack_db?retryWrites=true&w=majority
 
 # Staff Credentials
 RECEPTION_PIN=1234
 DOCTOR_PIN=1234
 
-# Allowed Client Origin
-CLIENT_URL=https://meditrack-m156.onrender.com
+# Allowed Client Origin (Vercel URL for split deployment)
+CLIENT_URL=https://meditrack-clinic.vercel.app
 ```
+
+---
+
+## 🐳 Containerization & Cloud Deployment (CA-4)
+
+### 1. Docker & Docker Compose
+- **Multi-Container Stack (`docker-compose.yml`):** Orchestrates `mongodb` (`mongo:7` with persistent `meditrack_mongo_data` volume), `backend` (`backend/Dockerfile`), and `frontend` (`frontend/Dockerfile` using Nginx Alpine reverse proxy for `/api/` and `/socket.io/`).
+- **Single-Container Build (`Dockerfile`):** Multi-stage root Dockerfile building the Vite React bundle and serving it from Express on port `5000`.
+
+```bash
+# Run full MERN stack with Docker Compose
+docker compose up --build -d
+
+# Access Frontend (Nginx): http://localhost:3000
+# Access Backend API:       http://localhost:5000/api/status
+```
+
+### 2. Backend Deployment on Render (`render.yaml`)
+- Configured via `render.yaml` Blueprint (`buildCommand`, `startCommand`, `healthCheckPath: /api/status`).
+- Set `MONGODB_URI` and `CLIENT_URL` (your Vercel URL) in Render Environment Variables; `JWT_SECRET` and `JWT_REFRESH_SECRET` auto-generate securely.
+
+### 3. Frontend Deployment on Vercel (`frontend/vercel.json`)
+- Connect the repository to Vercel with **Root Directory** set to `frontend`, **Framework Preset** `Vite`, and **Build Command** `npm run build`.
+- Add Environment Variable `VITE_API_URL` pointing to your Render backend URL (e.g., `https://meditrack-clinic.onrender.com`).
+- SPA route rewrites in `frontend/vercel.json` prevent 404 errors on direct route refreshes.
 
 ---
 

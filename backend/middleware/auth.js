@@ -11,6 +11,37 @@ if (!JWT_SECRET) {
   }
 }
 
+const JWT_REFRESH_SECRET =
+  process.env.JWT_REFRESH_SECRET ||
+  crypto.createHash('sha256').update(`${JWT_SECRET}_meditrack_refresh_secret`).digest('hex');
+
+const JWT_ACCESS_EXPIRES_IN = process.env.JWT_ACCESS_EXPIRES_IN || '15m';
+const JWT_REFRESH_EXPIRES_IN = process.env.JWT_REFRESH_EXPIRES_IN || '7d';
+
+const signAccessToken = (payload) => {
+  return jwt.sign({ ...payload, type: 'access' }, JWT_SECRET, {
+    expiresIn: JWT_ACCESS_EXPIRES_IN,
+  });
+};
+
+const signRefreshToken = (payload) => {
+  return jwt.sign(
+    { id: payload.id, username: payload.username, role: payload.role, type: 'refresh', jti: crypto.randomUUID() },
+    JWT_REFRESH_SECRET,
+    { expiresIn: JWT_REFRESH_EXPIRES_IN }
+  );
+};
+
+const verifyRefreshToken = (token) => {
+  const decoded = jwt.verify(token, JWT_REFRESH_SECRET);
+  if (decoded.type !== 'refresh') {
+    const err = new Error('Invalid refresh token type.');
+    err.name = 'JsonWebTokenError';
+    throw err;
+  }
+  return decoded;
+};
+
 const authenticateToken = (req, res, next) => {
   const authHeader = req.headers['authorization'] || req.headers['Authorization'];
 
@@ -35,7 +66,7 @@ const authenticateToken = (req, res, next) => {
 
   try {
     const decoded = jwt.verify(token, JWT_SECRET);
-    req.user = decoded; 
+    req.user = decoded;
     next();
   } catch (error) {
     if (error.name === 'TokenExpiredError') {
@@ -65,5 +96,11 @@ const authenticateToken = (req, res, next) => {
 
 module.exports = {
   authenticateToken,
+  signAccessToken,
+  signRefreshToken,
+  verifyRefreshToken,
   JWT_SECRET,
+  JWT_REFRESH_SECRET,
+  JWT_ACCESS_EXPIRES_IN,
+  JWT_REFRESH_EXPIRES_IN,
 };

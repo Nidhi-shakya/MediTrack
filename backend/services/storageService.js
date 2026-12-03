@@ -17,6 +17,7 @@ const initialStaff = [
     passwordHash: process.env.RECEPTION_PIN
       ? bcrypt.hashSync(process.env.RECEPTION_PIN, 10)
       : DEFAULT_HASH,
+    refreshTokens: [],
     isActive: true,
   },
   {
@@ -27,6 +28,7 @@ const initialStaff = [
     passwordHash: process.env.DOCTOR_PIN
       ? bcrypt.hashSync(process.env.DOCTOR_PIN, 10)
       : DEFAULT_HASH,
+    refreshTokens: [],
     isActive: true,
   },
 ];
@@ -512,6 +514,117 @@ module.exports = {
       return staff;
     }
     return inMemoryStaff.find((s) => s.role === cleanRole && s.isActive) || null;
+  },
+
+  findStaffById: async (id) => {
+    if (getDatabaseStatus().isConnected) {
+      if (!mongoose.Types.ObjectId.isValid(id)) return null;
+      return Staff.findOne({ _id: id, isActive: true });
+    }
+    return inMemoryStaff.find((s) => String(s._id) === String(id) && s.isActive) || null;
+  },
+
+  saveRefreshToken: async (staffId, tokenHash, expiresAt) => {
+    if (getDatabaseStatus().isConnected) {
+      const staff = await Staff.findById(staffId);
+      if (!staff) return false;
+      const nowDate = new Date();
+      const validTokens = (staff.refreshTokens || []).filter((t) => new Date(t.expiresAt) > nowDate);
+      validTokens.push({ tokenHash, expiresAt, createdAt: nowDate });
+      staff.refreshTokens = validTokens.slice(-5);
+      staff.lastLogin = nowDate;
+      await staff.save();
+      return true;
+    }
+    const staff = inMemoryStaff.find((s) => String(s._id) === String(staffId));
+    if (!staff) return false;
+    const nowTime = Date.now();
+    staff.refreshTokens = (staff.refreshTokens || []).filter((t) => new Date(t.expiresAt).getTime() > nowTime);
+    staff.refreshTokens.push({ tokenHash, expiresAt, createdAt: new Date().toISOString() });
+    staff.refreshTokens = staff.refreshTokens.slice(-5);
+    return true;
+  },
+
+  hasRefreshToken: async (staffId, tokenHash) => {
+    const nowTime = Date.now();
+    if (getDatabaseStatus().isConnected) {
+      if (!mongoose.Types.ObjectId.isValid(staffId)) return false;
+      const staff = await Staff.findOne({ _id: staffId, isActive: true });
+      if (!staff || !Array.isArray(staff.refreshTokens)) return false;
+      return staff.refreshTokens.some(
+        (t) => t.tokenHash === tokenHash && new Date(t.expiresAt).getTime() > nowTime
+      );
+    }
+    const staff = inMemoryStaff.find((s) => String(s._id) === String(staffId) && s.isActive);
+    if (!staff || !Array.isArray(staff.refreshTokens)) return false;
+    return staff.refreshTokens.some(
+      (t) => t.tokenHash === tokenHash && new Date(t.expiresAt).getTime() > nowTime
+    );
+  },
+
+  rotateRefreshToken: async (staffId, oldTokenHash, newTokenHash, newExpiresAt) => {
+    const nowDate = new Date();
+    if (getDatabaseStatus().isConnected) {
+      const staff = await Staff.findById(staffId);
+      if (!staff) return false;
+      const filtered = (staff.refreshTokens || []).filter(
+        (t) => t.tokenHash !== oldTokenHash && new Date(t.expiresAt) > nowDate
+      );
+      filtered.push({ tokenHash: newTokenHash, expiresAt: newExpiresAt, createdAt: nowDate });
+      staff.refreshTokens = filtered.slice(-5);
+      await staff.save();
+      return true;
+    }
+    const staff = inMemoryStaff.find((s) => String(s._id) === String(staffId));
+    if (!staff) return false;
+    const nowTime = Date.now();
+    staff.refreshTokens = (staff.refreshTokens || []).filter(
+      (t) => t.tokenHash !== oldTokenHash && new Date(t.expiresAt).getTime() > nowTime
+    );
+    staff.refreshTokens.push({ tokenHash: newTokenHash, expiresAt: newExpiresAt, createdAt: new Date().toISOString() });
+    staff.refreshTokens = staff.refreshTokens.slice(-5);
+    return true;
+  },
+
+  revokeRefreshToken: async (staffId, tokenHash = null) => {
+    if (getDatabaseStatus().isConnected) {
+      if (!mongoose.Types.ObjectId.isValid(staffId)) return false;
+      const staff = await Staff.findById(staffId);
+      if (!staff) return false;
+      if (tokenHash) {
+        staff.refreshTokens = (staff.refreshTokens || []).filter((t) => t.tokenHash !== tokenHash);
+      } else {
+        staff.refreshTokens = [];
+      }
+      await staff.save();
+      return true;
+    }
+    const staff = inMemoryStaff.find((s) => String(s._id) === String(staffId));
+    if (!staff) return false;
+    if (tokenHash) {
+      staff.refreshTokens = (staff.refreshTokens || []).filter((t) => t.tokenHash !== tokenHash);
+    } else {
+      staff.refreshTokens = [];
+    }
+    return true;
+  },
+
+  updateStaffPassword: async (staffId, newPassword) => {
+    const newHash = await bcrypt.hash(String(newPassword).trim(), 10);
+    if (getDatabaseStatus().isConnected) {
+      if (!mongoose.Types.ObjectId.isValid(staffId)) return false;
+      const staff = await Staff.findById(staffId);
+      if (!staff) return false;
+      staff.passwordHash = newHash;
+      staff.refreshTokens = [];
+      await staff.save();
+      return true;
+    }
+    const staff = inMemoryStaff.find((s) => String(s._id) === String(staffId));
+    if (!staff) return false;
+    staff.passwordHash = newHash;
+    staff.refreshTokens = [];
+    return true;
   },
 
   getMedications: async (options = {}) => {

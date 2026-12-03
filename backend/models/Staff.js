@@ -1,6 +1,24 @@
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 
+const refreshTokenSchema = new mongoose.Schema(
+  {
+    tokenHash: {
+      type: String,
+      required: true,
+    },
+    expiresAt: {
+      type: Date,
+      required: true,
+    },
+    createdAt: {
+      type: Date,
+      default: Date.now,
+    },
+  },
+  { _id: false }
+);
+
 const staffSchema = new mongoose.Schema(
   {
     username: {
@@ -27,6 +45,10 @@ const staffSchema = new mongoose.Schema(
       type: String,
       required: [true, 'Password hash is required'],
     },
+    refreshTokens: {
+      type: [refreshTokenSchema],
+      default: [],
+    },
     isActive: {
       type: Boolean,
       default: true,
@@ -41,9 +63,18 @@ const staffSchema = new mongoose.Schema(
   }
 );
 
+staffSchema.pre('save', async function (next) {
+  if (!this.isModified('passwordHash')) {
+    return next();
+  }
+  if (!/^\$2[aby]\$\d{2}\$/.test(this.passwordHash)) {
+    this.passwordHash = await bcrypt.hash(String(this.passwordHash), 10);
+  }
+  next();
+});
+
 staffSchema.methods.comparePassword = async function (candidatePassword) {
   return bcrypt.compare(String(candidatePassword), this.passwordHash);
 };
 
 module.exports = mongoose.model('Staff', staffSchema);
-

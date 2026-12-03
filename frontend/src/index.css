@@ -13,9 +13,12 @@
   body * {
     visibility: hidden;
   }
-  #printable-prescription, #printable-prescription * {
+
+  #printable-prescription,
+  #printable-prescription * {
     visibility: visible;
   }
+
   #printable-prescription {
     position: absolute;
     left: 0;

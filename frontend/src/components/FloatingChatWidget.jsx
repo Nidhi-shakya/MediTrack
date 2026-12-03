@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { API_BASE_URL } from '../config/api';
 import {
   Bot,
   Send,
@@ -82,7 +83,7 @@ export const FloatingChatWidget = () => {
         content: m.text,
       }));
 
-      const response = await fetch('/api/chat/message', {
+      const response = await fetch(`${API_BASE_URL}/chat/message`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

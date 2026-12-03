@@ -1,5 +1,6 @@
-import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { io } from 'socket.io-client';
+import { API_BASE_URL, SOCKET_URL } from '../config/api';
 
 export const ClinicContext = createContext();
 
@@ -73,7 +74,7 @@ const translations = {
   },
 };
 
-const BASE_URL = '/api';
+const BASE_URL = API_BASE_URL;
 
 export const ClinicProvider = ({ children }) => {
   const [language, setLanguage] = useState('en');
@@ -118,28 +119,98 @@ export const ClinicProvider = ({ children }) => {
     }
   }, [error]);
 
+  const refreshPromiseRef = useRef(null);
+
   const handleAuthExpiry = useCallback(() => {
     setStaffUser(null);
     localStorage.removeItem('meditrack_staff');
     setError('Your session has expired. Please sign in again.');
   }, []);
 
-  const request = useCallback(
-    async (path, method = 'GET', body = null, needAuth = false) => {
-      const headers = { 'Content-Type': 'application/json' };
-      if (needAuth && staffUser?.token) {
-        headers['Authorization'] = `Bearer ${staffUser.token}`;
+  const refreshAccessToken = useCallback(async () => {
+    if (refreshPromiseRef.current) {
+      return refreshPromiseRef.current;
+    }
+
+    const doRefresh = async () => {
+      let stored = staffUser;
+      if (!stored) {
+        try {
+          const saved = localStorage.getItem('meditrack_staff');
+          stored = saved ? JSON.parse(saved) : null;
+        } catch {
+          stored = null;
+        }
       }
 
-      const res = await fetch(`${BASE_URL}${path}`, {
+      if (!stored?.refreshToken) {
+        return null;
+      }
+
+      const res = await fetch(`${BASE_URL}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ refreshToken: stored.refreshToken }),
+      });
+
+      if (!res.ok) {
+        return null;
+      }
+
+      const json = await res.json();
+      if (!json.success || !json.token) {
+        return null;
+      }
+
+      const updatedUser = {
+        ...stored,
+        token: json.token,
+        refreshToken: json.refreshToken || stored.refreshToken,
+      };
+      setStaffUser(updatedUser);
+      localStorage.setItem('meditrack_staff', JSON.stringify(updatedUser));
+      return updatedUser.token;
+    };
+
+    refreshPromiseRef.current = doRefresh().finally(() => {
+      refreshPromiseRef.current = null;
+    });
+
+    return refreshPromiseRef.current;
+  }, [staffUser]);
+
+  const request = useCallback(
+    async (path, method = 'GET', body = null, needAuth = false) => {
+      const buildHeaders = (authToken) => {
+        const headers = { 'Content-Type': 'application/json' };
+        if (needAuth && authToken) {
+          headers['Authorization'] = `Bearer ${authToken}`;
+        }
+        return headers;
+      };
+
+      let res = await fetch(`${BASE_URL}${path}`, {
         method,
-        headers,
+        headers: buildHeaders(staffUser?.token),
+        credentials: 'include',
         body: body ? JSON.stringify(body) : null,
       });
 
       if (res.status === 401 && needAuth) {
-        handleAuthExpiry();
-        throw new Error('Unauthorized');
+        const newToken = await refreshAccessToken();
+        if (newToken) {
+          res = await fetch(`${BASE_URL}${path}`, {
+            method,
+            headers: buildHeaders(newToken),
+            credentials: 'include',
+            body: body ? JSON.stringify(body) : null,
+          });
+        }
+        if (res.status === 401) {
+          handleAuthExpiry();
+          throw new Error('Unauthorized');
+        }
       }
 
       const json = await res.json();
@@ -148,7 +219,7 @@ export const ClinicProvider = ({ children }) => {
       }
       return json;
     },
-    [staffUser, handleAuthExpiry]
+    [staffUser, handleAuthExpiry, refreshAccessToken]
   );
 
   const fetchPublicQueue = useCallback(async () => {
@@ -215,9 +286,10 @@ export const ClinicProvider = ({ children }) => {
 
     let socket = null;
     try {
-      socket = io(window.location.origin, {
+      socket = io(SOCKET_URL, {
         transports: ['websocket', 'polling'],
         reconnectionAttempts: 5,
+        withCredentials: true,
       });
 
       socket.on('queue:updated', () => {
@@ -371,6 +443,7 @@ export const ClinicProvider = ({ children }) => {
         name: res.user.name,
         username: res.user.username,
         token: res.token,
+        refreshToken: res.refreshToken,
       };
       setStaffUser(user);
       localStorage.setItem('meditrack_staff', JSON.stringify(user));
@@ -384,9 +457,19 @@ export const ClinicProvider = ({ children }) => {
     }
   };
 
-  const logoutStaff = () => {
+  const logoutStaff = async () => {
+    const refreshToken = staffUser?.refreshToken;
     setStaffUser(null);
     localStorage.removeItem('meditrack_staff');
+    try {
+      await fetch(`${BASE_URL}/auth/logout`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ refreshToken }),
+      });
+    } catch {
+    }
     setSuccessMessage('Signed out successfully.');
   };
 
