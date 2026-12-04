@@ -2,6 +2,7 @@ services:
   mongodb:
     image: mongo:7
     container_name: meditrack-mongodb
+    profiles: ["local-db"]
     restart: unless-stopped
     ports:
       - "27017:27017"
@@ -17,6 +18,7 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+    image: meditrack-backend:latest
     container_name: meditrack-backend
     restart: unless-stopped
     ports:
@@ -32,14 +34,12 @@ services:
       RECEPTION_PIN: ${RECEPTION_PIN:-1234}
       DOCTOR_PIN: ${DOCTOR_PIN:-1234}
       CLIENT_URL: ${CLIENT_URL:-http://localhost:3000}
-    depends_on:
-      mongodb:
-        condition: service_healthy
 
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+    image: meditrack-frontend:latest
     container_name: meditrack-frontend
     restart: unless-stopped
     ports:
