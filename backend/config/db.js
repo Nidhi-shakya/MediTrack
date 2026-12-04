@@ -7,7 +7,7 @@ let fallbackMode = false;
 const connectDB = async () => {
   const uri = process.env.MONGODB_URI;
 
-  if (uri && uri.startsWith('mongodb+srv://') && process.platform === 'win32') {
+  if (uri && uri.startsWith('mongodb+srv://')) {
     try {
       dns.setServers(['8.8.8.8', '8.8.4.4']);
     } catch (e) {}
