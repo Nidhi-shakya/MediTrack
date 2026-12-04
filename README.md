@@ -1,14 +1,16 @@
 # 🏥 MediTrack: Smart Outpatient Queue & Digital Prescription System
 
-[![Live Demo](https://img.shields.io/badge/Live_Demo-Render-00D1B2?style=for-the-badge&logo=render&logoColor=white)](https://meditrack-m156.onrender.com)
+[![Live Frontend](https://img.shields.io/badge/Vercel_Frontend-Live-000000?style=for-the-badge&logo=vercel&logoColor=white)](https://meditrack-mauve.vercel.app)
+[![Live Backend](https://img.shields.io/badge/Render_Backend-Live-00D1B2?style=for-the-badge&logo=render&logoColor=white)](https://meditrack-clinic.onrender.com/api/status)
 [![GitHub Repo](https://img.shields.io/badge/GitHub-Repository-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Nidhi-shakya/MediTrack)
-[![Security](https://img.shields.io/badge/Security-JWT%20%2B%20Bcrypt%20%2B%20RBAC%20%2B%20RateLimit-blue?style=for-the-badge&logo=auth0&logoColor=white)](https://jwt.io/)
-[![Tests](https://img.shields.io/badge/Tests-41%20Passed%20(Jest)-brightgreen?style=for-the-badge&logo=jest&logoColor=white)](https://jestjs.io/)
+[![Security](https://img.shields.io/badge/Security-JWT%20%2B%20Refresh%20%2B%20Bcrypt%20%2B%20RateLimit-blue?style=for-the-badge&logo=auth0&logoColor=white)](https://jwt.io/)
+[![Docker](https://img.shields.io/badge/Docker-Containerized-2496ED?style=for-the-badge&logo=docker&logoColor=white)](https://www.docker.com/)
 [![RealTime](https://img.shields.io/badge/RealTime-Socket.IO-010101?style=for-the-badge&logo=socket.io&logoColor=white)](https://socket.io/)
-[![Node.js](https://img.shields.io/badge/Node.js-18+-339933?style=for-the-badge&logo=node.js&logoColor=white)](https://nodejs.org/)
+[![Node.js](https://img.shields.io/badge/Node.js-20+-339933?style=for-the-badge&logo=node.js&logoColor=white)](https://nodejs.org/)
 [![React](https://img.shields.io/badge/React-18-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
 
-> **Live Deployment:** [https://meditrack-m156.onrender.com](https://meditrack-m156.onrender.com)  
+> **Live Frontend (Vercel):** [https://meditrack-mauve.vercel.app](https://meditrack-mauve.vercel.app)  
+> **Live Backend API (Render):** [https://meditrack-clinic.onrender.com/api/status](https://meditrack-clinic.onrender.com/api/status)  
 > **Demo Staff Credentials:** PIN `1234` (Bcrypt verified) • Roles: Receptionist (`reception`) & Doctor (`doctor`)
 
 ---
@@ -213,7 +215,7 @@ RECEPTION_PIN=1234
 DOCTOR_PIN=1234
 
 # Allowed Client Origin (Vercel URL for split deployment)
-CLIENT_URL=https://meditrack-clinic.vercel.app
+CLIENT_URL=https://meditrack-mauve.vercel.app
 ```
 
 ---
@@ -256,9 +258,6 @@ npm --prefix frontend install
 # Build Frontend Bundle
 npm --prefix frontend run build
 
-# Run Automated Tests
-npm --prefix backend test
-
 # Start Production Server (serves API & Frontend on http://localhost:5000)
 npm --prefix backend start
 ```
@@ -268,7 +267,7 @@ npm --prefix backend start
 ## 🎓 MCA Project Viva Preparation & Key Workflows
 
 ### 1. Explain the Authentication & Authorization Flow
-- **Authentication:** When a staff member inputs their PIN, the server looks up the staff profile and executes `bcrypt.compare()`. If valid, the server creates a signed JWT containing `{ id, username, role, name }` with a expiration of 8 hours.
+- **Authentication:** When a staff member inputs their PIN, the server looks up the staff profile and executes `bcrypt.compare()`. If valid, the server creates a short-lived signed JWT Access Token (`15m`) and a `7d` Refresh Token (stored hashed with SHA-256 and rotated on `POST /api/auth/refresh`).
 - **Authorization:** On protected requests, `authenticateToken` parses `Authorization: Bearer <token>`, verifies the HMAC-SHA256 signature, and attaches `req.user`. Then `requireRole(['doctor'])` checks whether the user's role matches the required clearance. If not, it halts the request with `HTTP 403 Forbidden`.
 
 ### 2. How is Patient Privacy Protected?
