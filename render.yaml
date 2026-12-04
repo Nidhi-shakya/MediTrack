@@ -3,7 +3,7 @@ services:
     name: meditrack-clinic
     env: node
     plan: free
-    buildCommand: npm --prefix frontend install && npm --prefix frontend run build && npm --prefix backend install
+    buildCommand: npm --prefix frontend install --include=dev && npm --prefix frontend run build && npm --prefix backend install --omit=dev
     startCommand: node backend/server.js
     healthCheckPath: /api/status
     envVars:
