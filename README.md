@@ -221,8 +221,7 @@ CLIENT_URL=https://meditrack-clinic.vercel.app
 ## 🐳 Containerization & Cloud Deployment (CA-4)
 
 ### 1. Docker & Docker Compose
-- **Multi-Container Stack (`docker-compose.yml`):** Orchestrates `mongodb` (`mongo:7` with persistent `meditrack_mongo_data` volume), `backend` (`backend/Dockerfile`), and `frontend` (`frontend/Dockerfile` using Nginx Alpine reverse proxy for `/api/` and `/socket.io/`).
-- **Single-Container Build (`Dockerfile`):** Multi-stage root Dockerfile building the Vite React bundle and serving it from Express on port `5000`.
+- **Multi-Container Stack (`docker-compose.yml`):** Orchestrates `backend` (`backend/Dockerfile`), `frontend` (`frontend/Dockerfile` using Nginx Alpine reverse proxy for `/api/` and `/socket.io/`), and optional `mongodb` (`mongo:7` with persistent `meditrack_mongo_data` volume via `--profile local-db`).
 
 ```bash
 # Run full MERN stack with Docker Compose
