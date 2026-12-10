@@ -6,11 +6,10 @@ import {
   Calendar,
   Thermometer,
   FileText,
-  Sparkles,
+  CalendarCheck,
   AlertCircle,
   CheckCircle,
   Loader2,
-  ShieldAlert,
 } from 'lucide-react';
 
 export const BookingForm = ({ onSuccess }) => {
@@ -28,42 +27,6 @@ export const BookingForm = ({ onSuccess }) => {
   const [errors, setErrors] = useState({});
   const [touched, setTouched] = useState({});
 
-  const getLiveTriage = () => {
-    const ageNum = Number(formData.age);
-    const tempNum = Number(formData.temperature);
-    const symptomsLower = (formData.symptoms || '').toLowerCase();
-
-    const isCriticalSymptom =
-      symptomsLower.includes('chest pain') ||
-      symptomsLower.includes('breathing difficulty') ||
-      symptomsLower.includes('shortness of breath');
-
-    if (ageNum >= 65 || tempNum >= 102 || isCriticalSymptom) {
-      return {
-        priority: 'High',
-        riskScore: 85,
-        color: 'text-rose-600 bg-rose-50 border-rose-200',
-        badge: 'High Priority (Red Alert)',
-      };
-    }
-    if (ageNum >= 50 || tempNum >= 100) {
-      return {
-        priority: 'Medium',
-        riskScore: 50,
-        color: 'text-amber-600 bg-amber-50 border-amber-200',
-        badge: 'Medium Priority (Urgent)',
-      };
-    }
-    return {
-      priority: 'Normal',
-      riskScore: 15,
-      color: 'text-emerald-600 bg-emerald-50 border-emerald-200',
-      badge: 'Normal Priority (Routine)',
-    };
-  };
-
-  const liveTriage = getLiveTriage();
-
   const validateField = (fieldName, value) => {
     let errorMsg = '';
 
@@ -74,26 +37,29 @@ export const BookingForm = ({ onSuccess }) => {
         }
         break;
 
-      case 'age':
+      case 'age': {
         const numAge = Number(value);
         if (!value || isNaN(numAge) || numAge < 1 || numAge > 120) {
           errorMsg = 'Age must be a valid number between 1 and 120.';
         }
         break;
+      }
 
-      case 'phone':
+      case 'phone': {
         const phoneRegex = /^[6-9]\d{9}$/;
         if (!value || !phoneRegex.test(String(value).trim())) {
           errorMsg = 'Enter a valid 10-digit Indian phone number starting with 6-9.';
         }
         break;
+      }
 
-      case 'temperature':
+      case 'temperature': {
         const numTemp = Number(value);
         if (!value || isNaN(numTemp) || numTemp < 95 || numTemp > 108) {
           errorMsg = 'Body temperature must be between 95°F and 108°F.';
         }
         break;
+      }
 
       case 'symptoms':
         if (!value || value.trim().length < 4) {
@@ -189,11 +155,11 @@ export const BookingForm = ({ onSuccess }) => {
     >
       <div className="flex items-center gap-3 mb-6 pb-4 border-b border-slate-100">
         <div className="w-10 h-10 rounded-xl bg-teal-50 border border-teal-200 text-teal-700 flex items-center justify-center">
-          <Sparkles className="w-5 h-5 stroke-[2.5]" />
+          <CalendarCheck className="w-5 h-5 stroke-[2.5]" />
         </div>
         <div>
           <h2 className="text-xl font-bold text-slate-900">{t.bookAppointment}</h2>
-          <p className="text-xs text-slate-500">{t.triageExplanation}</p>
+          <p className="text-xs text-slate-500">{t.bookingNote}</p>
         </div>
       </div>
 
@@ -358,7 +324,7 @@ export const BookingForm = ({ onSuccess }) => {
               value={formData.symptoms}
               onChange={handleChange}
               onBlur={handleBlur}
-              placeholder="e.g. Chest pain, difficulty breathing, or high fever..."
+              placeholder="e.g. Fever, cough, headache, or routine checkup..."
               className={`w-full pl-10 pr-4 py-2.5 rounded-xl border text-sm transition focus:outline-none focus:ring-2 ${
                 touched.symptoms && errors.symptoms
                   ? 'border-rose-300 focus:ring-rose-200 bg-rose-50/20'
@@ -374,38 +340,6 @@ export const BookingForm = ({ onSuccess }) => {
           )}
         </div>
 
-        <div className={`p-3.5 rounded-2xl border ${liveTriage.color} transition-all`}>
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5" />
-              Automated Triage Prediction:
-            </span>
-            <span className="text-xs font-extrabold uppercase px-2.5 py-0.5 rounded-full bg-white shadow-sm border border-inherit">
-              {liveTriage.badge}
-            </span>
-          </div>
-          <p className="text-[11px] mt-1 opacity-90">
-            Calculated Risk Score: <span className="font-bold">{liveTriage.riskScore}%</span>.
-            {liveTriage.priority === 'High' && ' Emergency triage triggers immediate queue leap to #1!'}
-            {liveTriage.priority === 'Medium' && ' Moderate triage prioritized ahead of routine checkups.'}
-            {liveTriage.priority === 'Normal' && ' Routine outpatient consultation queued sequentially.'}
-          </p>
-        </div>
-
-        {liveTriage.priority === 'High' && (
-          <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2.5">
-            <ShieldAlert className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
-            <div>
-              <p className="font-bold text-rose-900">{t.emergencyWarningTitle}</p>
-              <p className="text-[11px] text-rose-700 mt-0.5">{t.emergencyNotice}</p>
-            </div>
-          </div>
-        )}
-
-        <p className="text-[10px] text-slate-400 italic text-center px-1">
-          {t.triageExplanation}
-        </p>
-
         <button
           type="submit"
           disabled={loading}
@@ -414,7 +348,7 @@ export const BookingForm = ({ onSuccess }) => {
           {loading ? (
             <>
               <Loader2 className="w-4 h-4 animate-spin" />
-              Generating Token & Running Triage...
+              Generating Token...
             </>
           ) : (
             <>
@@ -427,4 +361,3 @@ export const BookingForm = ({ onSuccess }) => {
     </form>
   );
 };
-

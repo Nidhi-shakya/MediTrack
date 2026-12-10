@@ -7,12 +7,9 @@ import {
   Megaphone,
   Users,
   CheckCircle2,
-  Trash2,
-  AlertCircle,
-  Plus,
   RefreshCw,
   Search,
-  Filter,
+  Clock,
 } from 'lucide-react';
 
 export const ReceptionDashboard = () => {
@@ -54,7 +51,7 @@ export const ReceptionDashboard = () => {
             Receptionist Queue Console
           </h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            Manage outpatient flow, summon next priority token, and oversee room triage statuses.
+            Manage outpatient flow, call the next waiting token, and oversee room consultation statuses.
           </p>
         </div>
 
@@ -73,7 +70,7 @@ export const ReceptionDashboard = () => {
             className="flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl text-xs font-extrabold transition shadow-md shadow-blue-500/20"
           >
             <Megaphone className="w-4 h-4 animate-bounce" />
-            Call Next Priority Token
+            Call Next Token
           </button>
         </div>
       </div>
@@ -95,11 +92,11 @@ export const ReceptionDashboard = () => {
           subtitle="Consultation in progress"
         />
         <StatCard
-          title="Critical / High Urgency"
-          value={stats.highPriorityCount}
-          icon={AlertCircle}
-          color="rose"
-          subtitle="Priority triage patients"
+          title="Est. Next Wait"
+          value={`~${stats.estimatedWaitTimeMinutes} mins`}
+          icon={Clock}
+          color="indigo"
+          subtitle="Queue wait estimate"
         />
         <StatCard
           title="Completed Today"

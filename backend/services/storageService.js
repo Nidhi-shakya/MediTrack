@@ -46,8 +46,6 @@ const initialPatients = [
     phone: '9876543210',
     symptoms: 'Severe Chest Pain, Radiating to Left Arm, Breathing Difficulty',
     temperature: 102.4,
-    priority: 'High',
-    riskScore: 85,
     status: 'Waiting',
     prescription: null,
     createdAt: new Date(now - 45 * 60 * 1000).toISOString(),
@@ -62,8 +60,6 @@ const initialPatients = [
     phone: '9823456789',
     symptoms: 'High Fever, Chills, Body Aches for 3 Days',
     temperature: 100.8,
-    priority: 'Medium',
-    riskScore: 50,
     status: 'Waiting',
     prescription: null,
     createdAt: new Date(now - 30 * 60 * 1000).toISOString(),
@@ -78,8 +74,6 @@ const initialPatients = [
     phone: '9899001122',
     symptoms: 'Routine Antenatal Blood Pressure & Vitamin Review',
     temperature: 98.6,
-    priority: 'Normal',
-    riskScore: 15,
     status: 'In-Consultation',
     prescription: null,
     createdAt: new Date(now - 20 * 60 * 1000).toISOString(),
@@ -94,8 +88,6 @@ const initialPatients = [
     phone: '9811223344',
     symptoms: 'Twisted Right Ankle while playing badminton, localized swelling',
     temperature: 98.4,
-    priority: 'Normal',
-    riskScore: 15,
     status: 'Waiting',
     prescription: null,
     createdAt: new Date(now - 10 * 60 * 1000).toISOString(),
@@ -202,15 +194,12 @@ const computeMedStatus = (med) => {
 };
 
 const sortQueue = (patients) => {
-  const weight = { High: 3, Medium: 2, Normal: 1 };
   return [...patients].sort((a, b) => {
     if (a.status === 'In-Consultation' && b.status !== 'In-Consultation') return -1;
     if (b.status === 'In-Consultation' && a.status !== 'In-Consultation') return 1;
     if (a.status === 'Waiting' && b.status === 'Completed') return -1;
     if (b.status === 'Waiting' && a.status === 'Completed') return 1;
     if (a.status === 'Waiting' && b.status === 'Waiting') {
-      const diff = (weight[b.priority] || 1) - (weight[a.priority] || 1);
-      if (diff !== 0) return diff;
       return new Date(a.createdAt) - new Date(b.createdAt);
     }
     return new Date(b.createdAt) - new Date(a.createdAt);
@@ -288,12 +277,11 @@ module.exports = {
   getPublicQueue: async () => {
     let list = [];
     if (getDatabaseStatus().isConnected) {
-      list = await Patient.find({}, 'tokenNumber name priority status createdAt').lean();
+      list = await Patient.find({}, 'tokenNumber name status createdAt').lean();
     } else {
       list = inMemoryPatients.map((p) => ({
         tokenNumber: p.tokenNumber,
         name: p.name,
-        priority: p.priority,
         status: p.status,
         createdAt: p.createdAt,
       }));
@@ -303,7 +291,6 @@ module.exports = {
     return sorted.map((p, idx) => ({
       tokenNumber: p.tokenNumber,
       displayName: maskPatientName(p.name),
-      priority: p.priority,
       status: p.status,
       queuePosition: p.status === 'Waiting' ? idx + 1 : null,
       estimatedWaitMinutes: p.status === 'Waiting' ? (idx + 1) * 10 : 0,

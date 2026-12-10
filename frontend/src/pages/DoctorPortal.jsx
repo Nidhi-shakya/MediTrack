@@ -247,14 +247,12 @@ export const DoctorPortal = () => {
                       </div>
                       <span
                         className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
-                          p.priority === 'High'
-                            ? 'bg-rose-100 text-rose-700'
-                            : p.priority === 'Medium'
-                            ? 'bg-amber-100 text-amber-700'
-                            : 'bg-emerald-100 text-emerald-700'
+                          p.status === 'In-Consultation'
+                            ? 'bg-blue-100 text-blue-700'
+                            : 'bg-teal-100 text-teal-700'
                         }`}
                       >
-                        {p.priority}
+                        {p.status}
                       </span>
                     </div>
 

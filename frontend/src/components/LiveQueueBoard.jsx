@@ -2,14 +2,9 @@ import React, { useState } from 'react';
 import { useClinic } from '../context/ClinicContext';
 import { PatientCard } from './PatientCard';
 import {
-  Users,
   Search,
-  Filter,
   HeartPulse,
-  Clock,
-  Sparkles,
   Inbox,
-  AlertCircle,
 } from 'lucide-react';
 
 export const LiveQueueBoard = ({
@@ -18,9 +13,8 @@ export const LiveQueueBoard = ({
   onDelete,
   onSelectForPrescription,
 }) => {
-  const { patients, loading, t } = useClinic();
+  const { patients, t } = useClinic();
   const [searchTerm, setSearchTerm] = useState('');
-  const [priorityFilter, setPriorityFilter] = useState('ALL');
 
   const activeConsultation = patients.find((p) => p.status === 'In-Consultation');
 
@@ -28,15 +22,12 @@ export const LiveQueueBoard = ({
     .filter((p) => p.status === 'Waiting')
     .filter((p) => {
       const term = searchTerm.toLowerCase();
-      const matchesSearch =
+      return (
         (p.name && p.name.toLowerCase().includes(term)) ||
         (p.tokenNumber && p.tokenNumber.toLowerCase().includes(term)) ||
         (p.phone && p.phone.includes(term)) ||
-        (p.symptoms && p.symptoms.toLowerCase().includes(term));
-
-      const matchesPriority = priorityFilter === 'ALL' || p.priority === priorityFilter;
-
-      return matchesSearch && matchesPriority;
+        (p.symptoms && p.symptoms.toLowerCase().includes(term))
+      );
     });
 
   return (
@@ -95,20 +86,9 @@ export const LiveQueueBoard = ({
           />
         </div>
 
-        <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
-          <Filter className="w-4 h-4 text-slate-400" />
-          <span className="text-xs font-semibold text-slate-500">Filter Priority:</span>
-          <select
-            value={priorityFilter}
-            onChange={(e) => setPriorityFilter(e.target.value)}
-            className="text-xs font-bold px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-200"
-          >
-            <option value="ALL">All Priorities</option>
-            <option value="High">High (Red Alert)</option>
-            <option value="Medium">Medium (Urgent)</option>
-            <option value="Normal">Normal (Routine)</option>
-          </select>
-        </div>
+        <span className="text-xs font-semibold text-slate-500">
+          {waitingPatients.length} {waitingPatients.length === 1 ? 'patient' : 'patients'} waiting in queue
+        </span>
       </div>
 
       <div className="space-y-3">
@@ -117,7 +97,7 @@ export const LiveQueueBoard = ({
             <Inbox className="w-12 h-12 text-slate-300 mx-auto mb-3" />
             <h4 className="text-base font-bold text-slate-700">{t.emptyQueue}</h4>
             <p className="text-xs text-slate-400 mt-1">
-              New appointments booked from the portal will appear here prioritized automatically.
+              New appointments booked from the portal will appear here in queue order.
             </p>
           </div>
         ) : (
@@ -138,4 +118,3 @@ export const LiveQueueBoard = ({
     </div>
   );
 };
-

@@ -9,7 +9,6 @@ import { ReceptionDashboard } from './pages/ReceptionDashboard';
 import { DoctorPortal } from './pages/DoctorPortal';
 import { MedicineReminderPage } from './pages/MedicineReminderPage';
 import { LoginPage } from './pages/LoginPage';
-import { FloatingChatWidget } from './components/FloatingChatWidget';
 import { AlertCircle, CheckCircle2, X } from 'lucide-react';
 
 const AppShell = () => {
@@ -89,8 +88,6 @@ const AppShell = () => {
           </p>
         </div>
       </footer>
-
-      <FloatingChatWidget />
     </div>
   );
 };

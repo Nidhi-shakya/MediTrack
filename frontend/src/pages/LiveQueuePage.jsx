@@ -6,14 +6,18 @@ import { LiveQueueBoard } from '../components/LiveQueueBoard';
 import {
   Users,
   Clock,
-  AlertTriangle,
+  HeartPulse,
   RefreshCw,
   PlusCircle,
-  Radio,
 } from 'lucide-react';
 
 export const LiveQueuePage = () => {
-  const { stats, fetchPatients, loading, t } = useClinic();
+  const { stats, fetchPublicQueue, fetchPatients, staffUser, loading, t } = useClinic();
+
+  const handleRefresh = () => {
+    fetchPublicQueue();
+    if (staffUser?.token) fetchPatients();
+  };
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
@@ -32,13 +36,13 @@ export const LiveQueuePage = () => {
             {t.navQueue}
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Real-time outpatient queue sorted automatically by medical triage urgency and wait time.
+            Real-time outpatient queue updated automatically with live waiting time estimates.
           </p>
         </div>
 
         <div className="flex items-center gap-2">
           <button
-            onClick={() => fetchPatients()}
+            onClick={handleRefresh}
             disabled={loading}
             className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition shadow-sm"
           >
@@ -72,12 +76,12 @@ export const LiveQueuePage = () => {
           subtitle="Patients Ahead × 10 mins rule"
         />
         <StatCard
-          title={t.highPriority}
-          value={stats.highPriorityCount}
-          icon={AlertTriangle}
-          color="rose"
-          badge="High Urgency"
-          subtitle="Red triage status"
+          title={t.inConsult}
+          value={stats.inConsultationCount}
+          icon={HeartPulse}
+          color="indigo"
+          badge="Active"
+          subtitle="Doctor cabin in consultation"
         />
       </div>
 
@@ -85,4 +89,3 @@ export const LiveQueuePage = () => {
     </div>
   );
 };
-

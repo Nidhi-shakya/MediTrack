@@ -45,16 +45,14 @@ const patientSchema = new mongoose.Schema(
     },
     priority: {
       type: String,
-      required: true,
       enum: ['High', 'Medium', 'Normal'],
       default: 'Normal',
     },
     riskScore: {
       type: Number,
-      required: true,
       min: 0,
       max: 100,
-      default: 15,
+      default: 0,
     },
     status: {
       type: String,

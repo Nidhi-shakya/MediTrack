@@ -6,12 +6,12 @@ import { BookingForm } from '../components/BookingForm';
 import {
   Users,
   Clock,
-  AlertTriangle,
+  HeartPulse,
   CheckCircle2,
   Ticket,
   Printer,
   ArrowRight,
-  Sparkles,
+  CalendarCheck,
 } from 'lucide-react';
 
 export const BookingPage = () => {
@@ -23,14 +23,14 @@ export const BookingPage = () => {
       <div className="text-center sm:text-left sm:flex sm:items-center sm:justify-between gap-4 border-b border-slate-200/80 pb-6">
         <div>
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold bg-teal-100 text-teal-800 uppercase tracking-wider mb-2">
-            <Sparkles className="w-3.5 h-3.5" />
-            AI-Assisted Smart Triage
+            <CalendarCheck className="w-3.5 h-3.5" />
+            Outpatient Appointment Desk
           </span>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
             Outpatient Token & Appointment Desk
           </h1>
           <p className="text-sm text-slate-500 mt-1 max-w-2xl">
-            Register your appointment details. Our triage algorithm will assess vital signs to instantly allocate your queue position.
+            Register your appointment details to receive an instant sequential queue token for consultation.
           </p>
         </div>
 
@@ -61,12 +61,12 @@ export const BookingPage = () => {
           subtitle="Calculated at 10m/patient"
         />
         <StatCard
-          title={t.highPriority}
-          value={stats.highPriorityCount}
-          icon={AlertTriangle}
-          color="rose"
-          badge="Priority #1"
-          subtitle="Immediate physician review"
+          title={t.inConsult}
+          value={stats.inConsultationCount}
+          icon={HeartPulse}
+          color="indigo"
+          badge="Active"
+          subtitle="Currently inside doctor cabin"
         />
         <StatCard
           title={t.completedToday}
@@ -111,9 +111,7 @@ export const BookingPage = () => {
                   {issuedToken.tokenNumber}
                 </div>
                 <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-white/10 text-white border border-white/20 mt-1">
-                  <span>Triage: {issuedToken.priority} Priority</span>
-                  <span>•</span>
-                  <span>Risk: {issuedToken.riskScore}%</span>
+                  <span>Status: {issuedToken.status || 'Waiting'}</span>
                 </div>
               </div>
 
@@ -158,28 +156,28 @@ export const BookingPage = () => {
           ) : (
             <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-7 shadow-sm">
               <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-teal-600" />
-                How Smart Triage Works
+                <Ticket className="w-4 h-4 text-teal-600" />
+                How Outpatient Queue Works
               </h3>
 
               <div className="mt-4 space-y-3.5 text-xs text-slate-600">
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-100 flex items-start gap-2.5">
-                  <div className="w-2.5 h-2.5 rounded-full bg-rose-500 mt-1 shrink-0" />
+                <div className="p-3 rounded-xl bg-teal-50 border border-teal-100 flex items-start gap-2.5">
+                  <div className="w-2.5 h-2.5 rounded-full bg-teal-500 mt-1 shrink-0" />
                   <div>
-                    <strong className="text-rose-900 font-bold block">
-                      High Priority (85% Risk Score)
+                    <strong className="text-teal-900 font-bold block">
+                      1. Register & Get Token
                     </strong>
-                    Triggered if Age ≥ 65, Temperature ≥ 102°F, or symptoms like Chest Pain or Breathing Difficulty. Automatically placed at the top of the waiting queue.
+                    Submit your name, age, contact number, temperature, and symptoms to receive an instant sequential token.
                   </div>
                 </div>
 
-                <div className="p-3 rounded-xl bg-amber-50 border border-amber-100 flex items-start gap-2.5">
-                  <div className="w-2.5 h-2.5 rounded-full bg-amber-500 mt-1 shrink-0" />
+                <div className="p-3 rounded-xl bg-blue-50 border border-blue-100 flex items-start gap-2.5">
+                  <div className="w-2.5 h-2.5 rounded-full bg-blue-500 mt-1 shrink-0" />
                   <div>
-                    <strong className="text-amber-900 font-bold block">
-                      Medium Priority (50% Risk Score)
+                    <strong className="text-blue-900 font-bold block">
+                      2. Track Live Queue Board
                     </strong>
-                    Triggered if Age ≥ 50 or Temperature ≥ 100°F. Positioned ahead of routine consults.
+                    Monitor your live waiting position and estimated wait time from the waiting room screen without refreshing.
                   </div>
                 </div>
 
@@ -187,9 +185,9 @@ export const BookingPage = () => {
                   <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 mt-1 shrink-0" />
                   <div>
                     <strong className="text-emerald-900 font-bold block">
-                      Normal Priority (15% Risk Score)
+                      3. Consultation & Digital Rx
                     </strong>
-                    Standard routine consultations served sequentially with live waiting time estimates.
+                    Enter the doctor cabin when your token is called and receive a digital prescription slip.
                   </div>
                 </div>
               </div>
@@ -200,4 +198,3 @@ export const BookingPage = () => {
     </div>
   );
 };
-

@@ -18,7 +18,6 @@ const translations = {
     langName: 'English',
     badgeLive: 'LIVE QUEUE',
     totalWaiting: 'Patients Waiting',
-    highPriority: 'Critical / High Triage',
     inConsult: 'In Consultation',
     completedToday: 'Consultations Done',
     avgWait: 'Est. Next Wait Time',
@@ -30,8 +29,6 @@ const translations = {
     phone: 'Phone',
     symptoms: 'Symptoms',
     temperature: 'Temp',
-    priority: 'Triage Priority',
-    riskScore: 'Risk Score',
     status: 'Status',
     waiting: 'Waiting',
     inConsultation: 'In-Consultation',
@@ -41,9 +38,6 @@ const translations = {
     markComplete: 'Mark Completed',
     prescribe: 'Write Prescription',
     deleteRecord: 'Delete Record',
-    high: 'High',
-    medium: 'Medium',
-    normal: 'Normal',
     emptyQueue: 'No patients in waiting queue right now.',
     bookAppointment: 'Patient Appointment & Token Registration',
     fullName: 'Full Name',
@@ -51,11 +45,9 @@ const translations = {
     enterPhone: '10-digit Indian phone (e.g. 9876543210)',
     enterAge: 'Age (1 - 120)',
     enterTemp: 'Temperature (95°F - 108°F)',
-    describeSymptoms: 'Describe primary symptoms (e.g., Chest pain, fever...)',
-    generateToken: 'Generate Smart Token',
-    triageExplanation: 'Educational Decision Support: Algorithmic triage predicts urgency for queue sequencing. Not a medical diagnosis.',
-    emergencyWarningTitle: 'Emergency Medical Advice',
-    emergencyNotice: 'If experiencing severe chest pain, acute respiratory distress, or stroke symptoms, call emergency medical services (112 / 102) immediately.',
+    describeSymptoms: 'Describe primary symptoms (e.g., Fever, cold, body ache...)',
+    generateToken: 'Generate Queue Token',
+    bookingNote: 'Provide accurate patient details to receive your sequential outpatient queue token.',
     prescriptionPad: 'Digital Prescription Pad',
     diagnosis: 'Diagnosis / Assessment',
     medicine: 'Medicine Name',
@@ -354,7 +346,7 @@ export const ClinicProvider = ({ children }) => {
       setSuccessMessage(res.message);
       await fetchPublicQueue();
       if (staffUser?.token) await fetchPatients();
-      return { success: true, data: res.data, triage: res.triage };
+      return { success: true, data: res.data };
     } catch (err) {
       setError(err.message);
       return { success: false, message: err.message };
@@ -538,13 +530,10 @@ export const ClinicProvider = ({ children }) => {
     const waiting = list.filter((p) => p.status === 'Waiting');
     const inConsult = list.filter((p) => p.status === 'In-Consultation');
     const completed = list.filter((p) => p.status === 'Completed');
-    const high = waiting.filter((p) => p.priority === 'High');
 
     return {
       totalWaiting: waiting.length,
       waitingCount: waiting.length,
-      highPriorityCount: high.length,
-      emergencyCount: high.length,
       inConsultationCount: inConsult.length,
       completedToday: completed.length,
       estimatedWaitTimeMinutes: waiting.length * 10,

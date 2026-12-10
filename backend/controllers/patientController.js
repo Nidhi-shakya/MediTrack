@@ -1,5 +1,4 @@
 const storage = require('../services/storageService');
-const { evaluateTriage } = require('../services/triageEngine');
 
 const getPublicQueue = async (req, res, next) => {
   try {
@@ -10,11 +9,9 @@ const getPublicQueue = async (req, res, next) => {
       .map((p, idx) => ({
         _id: p._id,
         tokenNumber: p.tokenNumber,
-        name: storage.maskPatientName(p.name), 
+        name: storage.maskPatientName(p.name),
         age: p.age,
         gender: p.gender,
-        priority: p.priority,
-        riskScore: p.riskScore,
         status: p.status,
         queuePosition: p.status === 'Waiting' ? idx : 0,
         estimatedWaitMinutes: p.status === 'Waiting' ? idx * 10 : 0,
@@ -94,8 +91,6 @@ const registerPatient = async (req, res, next) => {
   try {
     const { name, age, gender, phone, temperature, symptoms } = req.body;
 
-    const triageResult = evaluateTriage({ age, temperature, symptoms });
-
     const patientPayload = {
       name,
       age,
@@ -103,23 +98,14 @@ const registerPatient = async (req, res, next) => {
       phone,
       temperature,
       symptoms,
-      priority: triageResult.priority,
-      riskScore: triageResult.riskScore,
     };
 
     const newPatient = await storage.createPatient(patientPayload);
 
     return res.status(201).json({
       success: true,
-      message: `Appointment registered successfully. Token ${newPatient.tokenNumber} allocated (${newPatient.priority} Priority).`,
+      message: `Appointment registered successfully. Token ${newPatient.tokenNumber} allocated.`,
       data: newPatient,
-      triage: {
-        priority: triageResult.priority,
-        riskScore: triageResult.riskScore,
-        clinicalRationale: triageResult.clinicalRationale,
-        emergencyNotice: triageResult.emergencyNotice,
-        disclaimer: triageResult.disclaimer,
-      },
     });
   } catch (error) {
     next(error);
@@ -129,10 +115,10 @@ const registerPatient = async (req, res, next) => {
 const updatePatientStatus = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { status, priority } = req.body;
+    const { status } = req.body;
 
     const allowedStatuses = ['Waiting', 'In-Consultation', 'Completed'];
-    if (status && !allowedStatuses.includes(status)) {
+    if (!status || !allowedStatuses.includes(status)) {
       return res.status(400).json({
         success: false,
         message: `Invalid status. Must be one of [${allowedStatuses.join(', ')}].`,
@@ -140,11 +126,7 @@ const updatePatientStatus = async (req, res, next) => {
       });
     }
 
-    const updateFields = {};
-    if (status) updateFields.status = status;
-    if (priority) updateFields.priority = priority;
-
-    const updatedPatient = await storage.updatePatient(id, updateFields);
+    const updatedPatient = await storage.updatePatientStatus(id, status);
 
     if (!updatedPatient) {
       return res.status(404).json({

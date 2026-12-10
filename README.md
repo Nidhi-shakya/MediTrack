@@ -21,7 +21,7 @@
 In community outpatient clinics and regional primary health centers (PHCs), manual paper-based token queues create overcrowding, arbitrary wait times, lack of emergency prioritization, and exposed patient medical confidentiality. Physical paper prescriptions are prone to loss, handwriting misinterpretations, and lack audit history.
 
 ### Project Objectives
-1. **Algorithmic Outpatient Triage:** Automatically prioritize critical cases (e.g. chest pain, high fever in seniors) over routine checkups.
+1. **Digital Outpatient Token Queue:** Automatically allocate sequential OPD queue tokens with live estimated waiting times.
 2. **Patient Data Privacy (HIPAA / DISHA Principles):** Mask names (e.g. `Ramesh S.`) and strictly omit phone numbers and clinical symptoms from public waiting room screens.
 3. **Real-Time Queue Streaming:** Deliver sub-second queue status updates across Reception, Doctor Cabin, and Public Display via **Socket.IO** without page refreshes.
 4. **Enterprise Role-Based Security:** Prevent unauthorized prescription issuance by receptionists or queue tampering through cryptographically signed **JSON Web Tokens (JWT)** and **Bcrypt** hashed credentials.
@@ -52,7 +52,7 @@ flowchart TD
         J["Auth Controller"]
         K["Patient & Queue Controller"]
         L["Prescription Controller"]
-        M["Triage Evaluation Engine"]
+        M["Medication Reminder Controller"]
         N["Socket.IO Real-Time Emitter"]
     end
 
@@ -82,13 +82,13 @@ flowchart TD
 | Endpoint | Method | Public | Receptionist | Consulting Doctor | Purpose |
 |---|:---:|:---:|:---:|:---:|---|
 | `/api/patients/public-queue` | `GET` | ✅ Allowed (Masked) | ✅ Allowed | ✅ Allowed | Privacy-safe live queue board |
-| `/api/patients` | `POST` | ✅ Allowed | ✅ Allowed | ✅ Allowed | Register appointment & triage |
+| `/api/patients` | `POST` | ✅ Allowed | ✅ Allowed | ✅ Allowed | Register appointment & issue queue token |
 | `/api/auth/login` | `POST` | ✅ Allowed | ✅ Allowed | ✅ Allowed | Bcrypt verify PIN & issue Access + Refresh JWT |
 | `/api/auth/refresh` | `POST` | ✅ Allowed | ✅ Allowed | ✅ Allowed | Rotate Refresh Token & issue new Access JWT |
 | `/api/auth/logout` | `POST` | ✅ Allowed | ✅ Allowed | ✅ Allowed | Revoke Refresh Token & clear session |
 | `/api/auth/change-password` | `POST` | ❌ 401 Blocked | ✅ Allowed | ✅ Allowed | Update & bcrypt-hash staff PIN/password |
 | `/api/patients` | `GET` | ❌ 401 Blocked | ✅ Allowed (Full Data) | ✅ Allowed (Full Data) | Full clinical patient roster |
-| `/api/patients/call-next` | `POST` | ❌ 401 Blocked | ✅ Allowed | ✅ Allowed | Call next highest-urgency token |
+| `/api/patients/call-next` | `POST` | ❌ 401 Blocked | ✅ Allowed | ✅ Allowed | Call next waiting token |
 | `/api/patients/:id` | `PUT` | ❌ 401 Blocked | ✅ Allowed | ✅ Allowed | Advance consultation status |
 | `/api/patients/:id` | `DELETE`| ❌ 401 Blocked | ✅ Allowed | ❌ 403 Forbidden | Remove record from queue |
 | `/api/prescriptions` | `POST` | ❌ 401 Blocked | ❌ 403 Forbidden | ✅ Allowed | Issue official Rx and complete |
@@ -101,9 +101,9 @@ flowchart TD
 
 ### Mongoose Models & Compound Indexes
 - **Patient Schema (`models/Patient.js`):**
-  - Fields: `tokenNumber`, `name`, `age`, `gender`, `phone`, `temperature`, `symptoms`, `priority`, `riskScore`, `status`, `prescription`.
+  - Fields: `tokenNumber`, `name`, `age`, `gender`, `phone`, `temperature`, `symptoms`, `status`, `prescription`.
   - Indexes:
-    - `{ status: 1, priority: 1, createdAt: 1 }` (Fast priority queue sorting).
+    - `{ status: 1, priority: 1, createdAt: 1 }` (Fast queue sorting).
     - `{ tokenNumber: 1 }` (Unique token retrieval).
     - `{ name: 1 }` (Search indexing).
 - **Prescription Schema (`models/Prescription.js`):**
@@ -111,18 +111,6 @@ flowchart TD
   - Indexes: `{ patientId: 1, createdAt: -1 }` (Fast patient history queries).
 - **Staff Schema (`models/Staff.js`):**
   - Fields: `username`, `name`, `role`, `passwordHash`, `isActive`.
-
----
-
-## 🧬 Automated Smart Triage & Clinical Decision-Support
-
-### Priority Rules
-- 🔴 **High Priority (Priority 1, 85% Estimated Risk Score):** Triggered if **Age $\ge 65$** OR **Temperature $\ge 102^\circ\text{F}$** OR **Acute Red-Flag Symptoms** (*chest pain, shortness of breath, acute numbness*). Sequenced to the head of the queue.
-- 🟡 **Medium Priority (Priority 2, 50% Estimated Risk Score):** Triggered if **Age $\ge 50$** OR **Temperature $\ge 100^\circ\text{F}$**.
-- 🟢 **Normal Priority (Priority 3, 15% Estimated Risk Score):** Standard routine outpatient checkup sequenced sequentially.
-
-### ⚠️ Decision-Support Disclaimer
-> *"MediTrack Automated Smart Triage is an algorithmic decision-support tool developed strictly for queue prioritization and educational demonstration. It is NOT a clinically validated diagnostic device or medical diagnosis. Attending physicians retain sole clinical responsibility for patient assessments. For acute emergency symptoms, call emergency services (112 / 102) immediately."*
 
 ---
 

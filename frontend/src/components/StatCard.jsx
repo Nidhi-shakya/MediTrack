@@ -39,6 +39,12 @@ export const StatCard = ({
       border: 'border-amber-200',
       iconBg: 'bg-amber-100 text-amber-700',
     },
+    indigo: {
+      bg: 'bg-indigo-50',
+      text: 'text-indigo-700',
+      border: 'border-indigo-200',
+      iconBg: 'bg-indigo-100 text-indigo-700',
+    },
   };
 
   const scheme = colorMap[color] || colorMap.teal;

@@ -1,7 +1,6 @@
 import React from 'react';
 import {
   Clock,
-  Flame,
   Phone,
   User,
   HeartPulse,
@@ -10,15 +9,12 @@ import {
   Trash2,
   FileEdit,
   ArrowRightCircle,
-  AlertTriangle,
-  Sparkles,
 } from 'lucide-react';
 
 export const PatientCard = ({
   patient,
-  index = 0,
   patientsAhead = 0,
-  viewMode = 'public', 
+  viewMode = 'public',
   onStatusChange,
   onDelete,
   onSelectForPrescription,
@@ -32,33 +28,10 @@ export const PatientCard = ({
     phone,
     symptoms,
     temperature,
-    priority,
-    riskScore,
     status,
   } = patient;
 
   const estimatedWaitMinutes = patientsAhead * 10;
-
-  const priorityStyles = {
-    High: {
-      badge: 'bg-rose-100 text-rose-800 border-rose-200',
-      border: 'border-l-4 border-l-rose-500',
-      pill: 'bg-rose-500',
-      icon: AlertTriangle,
-    },
-    Medium: {
-      badge: 'bg-amber-100 text-amber-800 border-amber-200',
-      border: 'border-l-4 border-l-amber-500',
-      pill: 'bg-amber-500',
-      icon: Flame,
-    },
-    Normal: {
-      badge: 'bg-emerald-100 text-emerald-800 border-emerald-200',
-      border: 'border-l-4 border-l-emerald-500',
-      pill: 'bg-emerald-500',
-      icon: Sparkles,
-    },
-  };
 
   const statusStyles = {
     Waiting: 'bg-slate-100 text-slate-700 border-slate-200',
@@ -66,12 +39,17 @@ export const PatientCard = ({
     Completed: 'bg-emerald-100 text-emerald-800 border-emerald-200',
   };
 
-  const priorityConfig = priorityStyles[priority] || priorityStyles.Normal;
-  const PriorityIcon = priorityConfig.icon;
+  const borderStyles = {
+    Waiting: 'border-l-4 border-l-teal-500',
+    'In-Consultation': 'border-l-4 border-l-blue-500',
+    Completed: 'border-l-4 border-l-emerald-500',
+  };
 
   return (
     <div
-      className={`bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm hover:shadow-md transition-all ${priorityConfig.border}`}
+      className={`bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm hover:shadow-md transition-all ${
+        borderStyles[status] || 'border-l-4 border-l-teal-500'
+      }`}
     >
       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
         <div className="flex items-start gap-3">
@@ -87,14 +65,7 @@ export const PatientCard = ({
               </h4>
 
               <span
-                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold border ${priorityConfig.badge}`}
-              >
-                <PriorityIcon className="w-3 h-3" />
-                {priority} Triage ({riskScore}% Risk)
-              </span>
-
-              <span
-                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
                   statusStyles[status] || 'bg-slate-100'
                 }`}
               >
@@ -107,11 +78,15 @@ export const PatientCard = ({
                 <User className="w-3.5 h-3.5 text-slate-400" />
                 {age} yrs • {gender}
               </span>
-              <span>•</span>
-              <span className="flex items-center gap-1 font-mono text-slate-600">
-                <Phone className="w-3.5 h-3.5 text-slate-400" />
-                {phone}
-              </span>
+              {phone && (
+                <>
+                  <span>•</span>
+                  <span className="flex items-center gap-1 font-mono text-slate-600">
+                    <Phone className="w-3.5 h-3.5 text-slate-400" />
+                    {phone}
+                  </span>
+                </>
+              )}
             </p>
           </div>
         </div>
@@ -142,36 +117,31 @@ export const PatientCard = ({
         )}
       </div>
 
-      <div className="mt-3.5 pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-        <div className="flex items-center gap-2 text-slate-600 flex-1">
-          <span className="font-semibold text-slate-700 shrink-0">Chief Symptoms:</span>
-          <span className="text-slate-800 bg-slate-100 px-2 py-0.5 rounded truncate max-w-md">
-            {symptoms}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-3 shrink-0">
-          <div className="flex items-center gap-1 text-slate-700 font-semibold">
-            <Thermometer
-              className={`w-4 h-4 ${
-                temperature >= 101 ? 'text-rose-500 animate-bounce' : 'text-amber-500'
-              }`}
-            />
-            <span>{temperature}°F</span>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <span className="text-[10px] text-slate-500 font-bold">Risk:</span>
-            <div className="w-16 h-2 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
-              <div
-                className={`h-full ${priorityConfig.pill}`}
-                style={{ width: `${riskScore}%` }}
-              />
+      {(symptoms || temperature !== undefined) && (
+        <div className="mt-3.5 pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+          {symptoms ? (
+            <div className="flex items-center gap-2 text-slate-600 flex-1">
+              <span className="font-semibold text-slate-700 shrink-0">Chief Symptoms:</span>
+              <span className="text-slate-800 bg-slate-100 px-2 py-0.5 rounded truncate max-w-md">
+                {symptoms}
+              </span>
             </div>
-            <span className="text-[11px] font-bold text-slate-700">{riskScore}%</span>
-          </div>
+          ) : (
+            <div className="text-slate-400 italic text-xs">Waiting in OPD area</div>
+          )}
+
+          {temperature !== undefined && (
+            <div className="flex items-center gap-1 text-slate-700 font-semibold shrink-0">
+              <Thermometer
+                className={`w-4 h-4 ${
+                  temperature >= 101 ? 'text-rose-500' : 'text-amber-500'
+                }`}
+              />
+              <span>{temperature}°F</span>
+            </div>
+          )}
         </div>
-      </div>
+      )}
 
       {viewMode === 'reception' && (
         <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2 flex-wrap">
@@ -231,4 +201,3 @@ export const PatientCard = ({
     </div>
   );
 };
-
