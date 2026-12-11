@@ -1,24 +1,47 @@
 const errorHandler = (err, req, res, next) => {
   console.error('[Internal Error Handler]', {
-    message: err.message,
-    stack: process.env.NODE_ENV === 'development' ? err.stack : undefined,
+    name: err.name,
+    code: err.code,
     url: req.originalUrl,
     method: req.method,
   });
 
+  if (err.type === 'entity.too.large') {
+    return res.status(413).json({
+      success: false,
+      message: 'Request payload exceeds the maximum allowed size limit.',
+      code: 'PAYLOAD_TOO_LARGE',
+    });
+  }
+
+  if (err.type === 'entity.parse.failed' || err instanceof SyntaxError) {
+    return res.status(400).json({
+      success: false,
+      message: 'Malformed JSON request payload.',
+      code: 'MALFORMED_JSON',
+    });
+  }
+
+  if (err.message && err.message.includes('CORS')) {
+    return res.status(403).json({
+      success: false,
+      message: 'Cross-origin request blocked by security policy.',
+      code: 'CORS_BLOCKED',
+    });
+  }
+
   if (err.name === 'CastError') {
     return res.status(400).json({
       success: false,
-      message: `Invalid resource identifier format for '${err.path}'.`,
+      message: 'Invalid resource identifier format.',
       code: 'INVALID_ID_FORMAT',
     });
   }
 
   if (err.code === 11000) {
-    const field = Object.keys(err.keyValue || {})[0] || 'field';
     return res.status(409).json({
       success: false,
-      message: `A record with this ${field} already exists in the system.`,
+      message: 'A record with this identifier already exists.',
       code: 'DUPLICATE_KEY_ERROR',
     });
   }
@@ -36,10 +59,12 @@ const errorHandler = (err, req, res, next) => {
   const statusCode = err.statusCode || 500;
   return res.status(statusCode).json({
     success: false,
-    message: statusCode === 500 ? 'An unexpected server error occurred. Please contact the clinic administrator.' : err.message,
+    message:
+      statusCode >= 500
+        ? 'An unexpected server error occurred. Please contact the clinic administrator.'
+        : err.message,
     code: err.code || 'INTERNAL_SERVER_ERROR',
   });
 };
 
 module.exports = errorHandler;
-

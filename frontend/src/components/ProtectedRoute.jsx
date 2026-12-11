@@ -1,11 +1,22 @@
 import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useClinic } from '../context/ClinicContext';
-import { ShieldAlert } from 'lucide-react';
+import { ShieldAlert, Loader2 } from 'lucide-react';
 
 export const ProtectedRoute = ({ children, allowedRoles }) => {
-  const { staffUser } = useClinic();
+  const { staffUser, sessionChecked } = useClinic();
   const location = useLocation();
+
+  if (!sessionChecked) {
+    return (
+      <div className="min-h-[60vh] flex items-center justify-center">
+        <div className="flex items-center gap-2 text-sm font-semibold text-slate-500">
+          <Loader2 className="w-5 h-5 animate-spin text-teal-600" />
+          Verifying secure session...
+        </div>
+      </div>
+    );
+  }
 
   if (!staffUser) {
     return <Navigate to="/login" state={{ from: location }} replace />;
@@ -28,4 +39,3 @@ export const ProtectedRoute = ({ children, allowedRoles }) => {
 
   return children;
 };
-

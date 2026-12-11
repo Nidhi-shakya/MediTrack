@@ -1,29 +1,16 @@
 const storage = require('../services/storageService');
+const { recordAudit, getClientIp } = require('../services/auditService');
 
 const getPublicQueue = async (req, res, next) => {
   try {
-    const allPatients = await storage.getPatients();
-
-    const sanitizedQueue = allPatients
-      .filter((p) => p.status === 'Waiting' || p.status === 'In-Consultation')
-      .map((p, idx) => ({
-        _id: p._id,
-        tokenNumber: p.tokenNumber,
-        name: storage.maskPatientName(p.name),
-        age: p.age,
-        gender: p.gender,
-        status: p.status,
-        queuePosition: p.status === 'Waiting' ? idx : 0,
-        estimatedWaitMinutes: p.status === 'Waiting' ? idx * 10 : 0,
-        createdAt: p.createdAt,
-      }));
+    const sanitizedQueue = await storage.getPublicQueue();
 
     return res.status(200).json({
       success: true,
       count: sanitizedQueue.length,
       data: sanitizedQueue,
       meta: {
-        privacyNotice: 'Patient identifiers and clinical symptoms are masked in public queue view.',
+        privacyNotice: 'Only token numbers, queue positions, and consultation statuses are displayed publicly.',
         lastUpdated: new Date().toISOString(),
       },
     });
@@ -66,6 +53,7 @@ const getAllPatients = async (req, res, next) => {
 };
 
 const callNextPatient = async (req, res, next) => {
+  const ip = getClientIp(req);
   try {
     const nextPatient = await storage.callNextPatient();
 
@@ -76,6 +64,16 @@ const callNextPatient = async (req, res, next) => {
         data: null,
       });
     }
+
+    await recordAudit({
+      event: 'PATIENT_CALLED_NEXT',
+      actorId: req.user.id,
+      actorRole: req.user.role,
+      targetType: 'patient',
+      targetId: String(nextPatient._id),
+      ip,
+      outcome: 'SUCCESS',
+    });
 
     return res.status(200).json({
       success: true,
@@ -88,24 +86,42 @@ const callNextPatient = async (req, res, next) => {
 };
 
 const registerPatient = async (req, res, next) => {
+  const ip = getClientIp(req);
   try {
     const { name, age, gender, phone, temperature, symptoms } = req.body;
 
-    const patientPayload = {
+    const newPatient = await storage.createPatient({
       name,
       age,
       gender,
       phone,
       temperature,
       symptoms,
-    };
+    });
 
-    const newPatient = await storage.createPatient(patientPayload);
+    await recordAudit({
+      event: 'PATIENT_REGISTERED',
+      actorId: req.user ? req.user.id : 'walkin-patient',
+      actorRole: req.user ? req.user.role : 'public',
+      targetType: 'patient',
+      targetId: String(newPatient._id),
+      ip,
+      outcome: 'SUCCESS',
+    });
 
     return res.status(201).json({
       success: true,
       message: `Appointment registered successfully. Token ${newPatient.tokenNumber} allocated.`,
-      data: newPatient,
+      data: {
+        _id: newPatient._id,
+        tokenNumber: newPatient.tokenNumber,
+        name: newPatient.name,
+        age: newPatient.age,
+        gender: newPatient.gender,
+        temperature: newPatient.temperature,
+        phone: newPatient.phone,
+        status: newPatient.status,
+      },
     });
   } catch (error) {
     next(error);
@@ -113,6 +129,7 @@ const registerPatient = async (req, res, next) => {
 };
 
 const updatePatientStatus = async (req, res, next) => {
+  const ip = getClientIp(req);
   try {
     const { id } = req.params;
     const { status } = req.body;
@@ -136,6 +153,16 @@ const updatePatientStatus = async (req, res, next) => {
       });
     }
 
+    await recordAudit({
+      event: 'PATIENT_STATUS_UPDATED',
+      actorId: req.user.id,
+      actorRole: req.user.role,
+      targetType: 'patient',
+      targetId: String(updatedPatient._id),
+      ip,
+      outcome: 'SUCCESS',
+    });
+
     return res.status(200).json({
       success: true,
       message: `Patient ${updatedPatient.tokenNumber} status updated to '${updatedPatient.status}'.`,
@@ -147,9 +174,9 @@ const updatePatientStatus = async (req, res, next) => {
 };
 
 const deletePatient = async (req, res, next) => {
+  const ip = getClientIp(req);
   try {
     const { id } = req.params;
-
     const deleted = await storage.deletePatient(id);
 
     if (!deleted) {
@@ -159,6 +186,16 @@ const deletePatient = async (req, res, next) => {
         code: 'PATIENT_NOT_FOUND',
       });
     }
+
+    await recordAudit({
+      event: 'PATIENT_DELETED',
+      actorId: req.user.id,
+      actorRole: req.user.role,
+      targetType: 'patient',
+      targetId: String(id),
+      ip,
+      outcome: 'SUCCESS',
+    });
 
     return res.status(200).json({
       success: true,
@@ -177,4 +214,3 @@ module.exports = {
   deletePatient,
   callNextPatient,
 };
-

@@ -11,10 +11,12 @@ services:
         value: 5000
       - key: NODE_ENV
         value: production
-      - key: RECEPTION_PIN
-        value: 1234
-      - key: DOCTOR_PIN
-        value: 1234
+      - key: ENFORCE_HTTPS
+        value: "true"
+      - key: RECEPTION_PASSWORD
+        sync: false
+      - key: DOCTOR_PASSWORD
+        sync: false
       - key: JWT_SECRET
         generateValue: true
       - key: JWT_REFRESH_SECRET

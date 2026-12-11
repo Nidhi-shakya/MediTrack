@@ -22,6 +22,11 @@ const doseLogSchema = new mongoose.Schema({
 
 const medicationSchema = new mongoose.Schema(
   {
+    ownerId: {
+      type: String,
+      required: [true, 'Medication owner ID is required'],
+      index: true,
+    },
     name: {
       type: String,
       required: [true, 'Medicine name is required'],
@@ -57,7 +62,7 @@ const medicationSchema = new mongoose.Schema(
       required: [true, 'At least one reminder time is required'],
       validate: {
         validator: function (arr) {
-          if (!Array.isArray(arr) || arr.length === 0) return false;
+          if (!Array.isArray(arr) || arr.length === 0 || arr.length > 12) return false;
           const timeRegex = /^([01]\d|2[0-3]):([0-5]\d)$/;
           return arr.every((t) => typeof t === 'string' && timeRegex.test(t));
         },
@@ -81,22 +86,13 @@ const medicationSchema = new mongoose.Schema(
     instructions: {
       type: String,
       trim: true,
-      default: 'Take with a glass of water after food.',
+      default: '',
       maxlength: [250, 'Instructions cannot exceed 250 characters'],
     },
     status: {
       type: String,
       enum: ['active', 'completed', 'expired'],
       default: 'active',
-    },
-    patientName: {
-      type: String,
-      trim: true,
-      default: 'Self',
-    },
-    patientId: {
-      type: String,
-      default: null,
     },
     logs: {
       type: [doseLogSchema],
@@ -108,8 +104,7 @@ const medicationSchema = new mongoose.Schema(
   }
 );
 
-medicationSchema.index({ status: 1, startDate: 1, endDate: 1 });
-medicationSchema.index({ patientId: 1 });
+medicationSchema.index({ ownerId: 1, status: 1, startDate: 1, endDate: 1 });
 
 medicationSchema.methods.calculateStatus = function () {
   const now = new Date();
@@ -128,6 +123,4 @@ medicationSchema.methods.calculateStatus = function () {
   return 'active';
 };
 
-const Medication = mongoose.model('Medication', medicationSchema);
-
-module.exports = Medication;
+module.exports = mongoose.model('Medication', medicationSchema);

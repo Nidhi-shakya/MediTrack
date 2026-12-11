@@ -1,25 +1,21 @@
 const storage = require('../services/storageService');
+const { recordAudit, getClientIp } = require('../services/auditService');
 
 const MEDICATION_DISCLAIMER =
-  'MediTrack Medication Reminder is an assistive tracking tool. Dosages and medication schedules must be strictly followed as prescribed by a registered medical practitioner.';
+  'MediTrack Medication Reminder is a personal tracking tool. Follow only the dosage and schedule provided by a registered medical practitioner.';
 
-const VALID_FREQUENCIES = [
-  'Once Daily',
-  'Twice Daily',
-  'Thrice Daily',
-  'Four Times Daily',
-  'Every 8 Hours',
-  'Every 12 Hours',
-  'Weekly',
-  'As Needed',
-];
-
-const TIME_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
+const isOwner = (medication, authUser) => {
+  return medication && authUser && String(medication.ownerId) === String(authUser.id);
+};
 
 const getAllMedications = async (req, res, next) => {
   try {
     const { status, search } = req.query;
-    const medications = await storage.getMedications({ status, search });
+    const medications = await storage.getMedications({
+      ownerId: req.authUser.id,
+      status,
+      search,
+    });
 
     res.status(200).json({
       success: true,
@@ -33,6 +29,7 @@ const getAllMedications = async (req, res, next) => {
 };
 
 const getMedicationById = async (req, res, next) => {
+  const ip = getClientIp(req);
   try {
     const { id } = req.params;
     const medication = await storage.getMedicationById(id);
@@ -40,7 +37,24 @@ const getMedicationById = async (req, res, next) => {
     if (!medication) {
       return res.status(404).json({
         success: false,
-        error: `Medication record with ID '${id}' was not found.`,
+        error: 'Medication record not found.',
+      });
+    }
+
+    if (!isOwner(medication, req.authUser)) {
+      await recordAudit({
+        event: 'MEDICATION_ACCESS_DENIED',
+        actorId: req.authUser.id,
+        actorRole: req.authUser.role,
+        targetType: 'medication',
+        targetId: String(id),
+        ip,
+        outcome: 'DENIED',
+      });
+      return res.status(403).json({
+        success: false,
+        error: 'Forbidden: You do not have permission to view this medication record.',
+        code: 'FORBIDDEN_OWNERSHIP',
       });
     }
 
@@ -55,79 +69,29 @@ const getMedicationById = async (req, res, next) => {
 };
 
 const createMedication = async (req, res, next) => {
+  const ip = getClientIp(req);
   try {
-    const { name, dosage, frequency, times, startDate, endDate, instructions, patientName } =
-      req.body;
-
-    if (!name || typeof name !== 'string' || name.trim().length < 2) {
-      return res.status(400).json({
-        success: false,
-        error: 'Medicine name must be at least 2 characters.',
-      });
-    }
-
-    if (!dosage || typeof dosage !== 'string' || !dosage.trim()) {
-      return res.status(400).json({
-        success: false,
-        error: 'Dosage is required (e.g., 500mg, 1 tablet).',
-      });
-    }
-
-    if (!frequency || !VALID_FREQUENCIES.includes(frequency)) {
-      return res.status(400).json({
-        success: false,
-        error: `Invalid frequency. Accepted values: ${VALID_FREQUENCIES.join(', ')}`,
-      });
-    }
-
-    if (!Array.isArray(times) || times.length === 0) {
-      return res.status(400).json({
-        success: false,
-        error: 'At least one reminder time is required.',
-      });
-    }
-
-    const invalidTime = times.find((t) => typeof t !== 'string' || !TIME_REGEX.test(t));
-    if (invalidTime) {
-      return res.status(400).json({
-        success: false,
-        error: `Invalid time format '${invalidTime}'. Use 24-hour HH:mm format (e.g., 08:00, 20:00).`,
-      });
-    }
-
-    if (!startDate || isNaN(Date.parse(startDate))) {
-      return res.status(400).json({
-        success: false,
-        error: 'Valid start date is required.',
-      });
-    }
-
-    if (!endDate || isNaN(Date.parse(endDate))) {
-      return res.status(400).json({
-        success: false,
-        error: 'Valid end date is required.',
-      });
-    }
-
-    const start = new Date(startDate);
-    const end = new Date(endDate);
-    if (end < start) {
-      return res.status(400).json({
-        success: false,
-        error: 'End date cannot be prior to start date.',
-      });
-    }
+    const { name, dosage, frequency, times, startDate, endDate, instructions } = req.body;
 
     const created = await storage.createMedication({
-      name: name.trim(),
-      dosage: dosage.trim(),
+      ownerId: req.authUser.id,
+      name,
+      dosage,
       frequency,
       times,
-      startDate: start.toISOString(),
-      endDate: end.toISOString(),
-      instructions: (instructions || 'Take with water after food.').trim(),
-      patientName: (patientName || 'Self').trim(),
-      logs: [],
+      startDate,
+      endDate,
+      instructions: instructions || '',
+    });
+
+    await recordAudit({
+      event: 'MEDICATION_CREATED',
+      actorId: req.authUser.id,
+      actorRole: req.authUser.role,
+      targetType: 'medication',
+      targetId: String(created._id),
+      ip,
+      outcome: 'SUCCESS',
     });
 
     res.status(201).json({
@@ -142,6 +106,7 @@ const createMedication = async (req, res, next) => {
 };
 
 const updateMedication = async (req, res, next) => {
+  const ip = getClientIp(req);
   try {
     const { id } = req.params;
     const existing = await storage.getMedicationById(id);
@@ -149,54 +114,47 @@ const updateMedication = async (req, res, next) => {
     if (!existing) {
       return res.status(404).json({
         success: false,
-        error: `Medication with ID '${id}' was not found.`,
+        error: 'Medication record not found.',
       });
     }
 
-    const updates = { ...req.body };
+    if (!isOwner(existing, req.authUser)) {
+      await recordAudit({
+        event: 'MEDICATION_UPDATE_DENIED',
+        actorId: req.authUser.id,
+        actorRole: req.authUser.role,
+        targetType: 'medication',
+        targetId: String(id),
+        ip,
+        outcome: 'DENIED',
+      });
+      return res.status(403).json({
+        success: false,
+        error: 'Forbidden: You do not have permission to modify this medication record.',
+        code: 'FORBIDDEN_OWNERSHIP',
+      });
+    }
 
-    if (updates.name && (typeof updates.name !== 'string' || updates.name.trim().length < 2)) {
+    const effectiveStart = new Date(req.body.startDate || existing.startDate);
+    const effectiveEnd = new Date(req.body.endDate || existing.endDate);
+    if (effectiveEnd < effectiveStart) {
       return res.status(400).json({
         success: false,
-        error: 'Medicine name must be at least 2 characters.',
+        error: 'End date cannot be prior to start date.',
       });
     }
 
-    if (updates.frequency && !VALID_FREQUENCIES.includes(updates.frequency)) {
-      return res.status(400).json({
-        success: false,
-        error: `Invalid frequency. Accepted values: ${VALID_FREQUENCIES.join(', ')}`,
-      });
-    }
+    const updated = await storage.updateMedication(id, req.body);
 
-    if (updates.times) {
-      if (!Array.isArray(updates.times) || updates.times.length === 0) {
-        return res.status(400).json({
-          success: false,
-          error: 'At least one reminder time is required.',
-        });
-      }
-      const invalidTime = updates.times.find((t) => typeof t !== 'string' || !TIME_REGEX.test(t));
-      if (invalidTime) {
-        return res.status(400).json({
-          success: false,
-          error: `Invalid time format '${invalidTime}'. Use 24-hour HH:mm format.`,
-        });
-      }
-    }
-
-    if (updates.startDate && updates.endDate) {
-      const start = new Date(updates.startDate);
-      const end = new Date(updates.endDate);
-      if (end < start) {
-        return res.status(400).json({
-          success: false,
-          error: 'End date cannot be prior to start date.',
-        });
-      }
-    }
-
-    const updated = await storage.updateMedication(id, updates);
+    await recordAudit({
+      event: 'MEDICATION_UPDATED',
+      actorId: req.authUser.id,
+      actorRole: req.authUser.role,
+      targetType: 'medication',
+      targetId: String(id),
+      ip,
+      outcome: 'SUCCESS',
+    });
 
     res.status(200).json({
       success: true,
@@ -209,6 +167,7 @@ const updateMedication = async (req, res, next) => {
 };
 
 const deleteMedication = async (req, res, next) => {
+  const ip = getClientIp(req);
   try {
     const { id } = req.params;
     const existing = await storage.getMedicationById(id);
@@ -216,11 +175,38 @@ const deleteMedication = async (req, res, next) => {
     if (!existing) {
       return res.status(404).json({
         success: false,
-        error: `Medication with ID '${id}' was not found.`,
+        error: 'Medication record not found.',
+      });
+    }
+
+    if (!isOwner(existing, req.authUser)) {
+      await recordAudit({
+        event: 'MEDICATION_DELETE_DENIED',
+        actorId: req.authUser.id,
+        actorRole: req.authUser.role,
+        targetType: 'medication',
+        targetId: String(id),
+        ip,
+        outcome: 'DENIED',
+      });
+      return res.status(403).json({
+        success: false,
+        error: 'Forbidden: You do not have permission to delete this medication record.',
+        code: 'FORBIDDEN_OWNERSHIP',
       });
     }
 
     await storage.deleteMedication(id);
+
+    await recordAudit({
+      event: 'MEDICATION_DELETED',
+      actorId: req.authUser.id,
+      actorRole: req.authUser.role,
+      targetType: 'medication',
+      targetId: String(id),
+      ip,
+      outcome: 'SUCCESS',
+    });
 
     res.status(200).json({
       success: true,
@@ -232,6 +218,7 @@ const deleteMedication = async (req, res, next) => {
 };
 
 const logDose = async (req, res, next) => {
+  const ip = getClientIp(req);
   try {
     const { id } = req.params;
     const { date, time, status } = req.body;
@@ -240,32 +227,38 @@ const logDose = async (req, res, next) => {
     if (!existing) {
       return res.status(404).json({
         success: false,
-        error: `Medication with ID '${id}' was not found.`,
+        error: 'Medication record not found.',
       });
     }
 
-    if (!date || isNaN(Date.parse(date))) {
-      return res.status(400).json({
-        success: false,
-        error: 'Valid date is required (YYYY-MM-DD).',
+    if (!isOwner(existing, req.authUser)) {
+      await recordAudit({
+        event: 'MEDICATION_DOSE_DENIED',
+        actorId: req.authUser.id,
+        actorRole: req.authUser.role,
+        targetType: 'medication',
+        targetId: String(id),
+        ip,
+        outcome: 'DENIED',
       });
-    }
-
-    if (!time || !TIME_REGEX.test(time)) {
-      return res.status(400).json({
+      return res.status(403).json({
         success: false,
-        error: 'Valid 24-hour time is required (HH:mm).',
-      });
-    }
-
-    if (!['Taken', 'Skipped'].includes(status)) {
-      return res.status(400).json({
-        success: false,
-        error: "Status must be either 'Taken' or 'Skipped'.",
+        error: 'Forbidden: You do not have permission to log doses for this medication.',
+        code: 'FORBIDDEN_OWNERSHIP',
       });
     }
 
     const updated = await storage.logMedicationDose(id, { date, time, status });
+
+    await recordAudit({
+      event: 'MEDICATION_DOSE_LOGGED',
+      actorId: req.authUser.id,
+      actorRole: req.authUser.role,
+      targetType: 'medication',
+      targetId: String(id),
+      ip,
+      outcome: 'SUCCESS',
+    });
 
     res.status(200).json({
       success: true,

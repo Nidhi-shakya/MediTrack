@@ -31,7 +31,9 @@ export const PatientCard = ({
     status,
   } = patient;
 
-  const estimatedWaitMinutes = patientsAhead * 10;
+  const isPublic = viewMode === 'public';
+  const estimatedWaitMinutes =
+    patient.estimatedWaitMinutes !== undefined ? patient.estimatedWaitMinutes : patientsAhead * 10;
 
   const statusStyles = {
     Waiting: 'bg-slate-100 text-slate-700 border-slate-200',
@@ -61,7 +63,7 @@ export const PatientCard = ({
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <h4 className="text-base sm:text-lg font-bold text-slate-900 capitalize">
-                {name}
+                {isPublic ? `Outpatient Token ${tokenNumber}` : name}
               </h4>
 
               <span
@@ -73,21 +75,29 @@ export const PatientCard = ({
               </span>
             </div>
 
-            <p className="text-xs text-slate-500 mt-1 flex items-center gap-2 flex-wrap">
-              <span className="flex items-center gap-1">
-                <User className="w-3.5 h-3.5 text-slate-400" />
-                {age} yrs • {gender}
-              </span>
-              {phone && (
-                <>
-                  <span>•</span>
-                  <span className="flex items-center gap-1 font-mono text-slate-600">
-                    <Phone className="w-3.5 h-3.5 text-slate-400" />
-                    {phone}
+            {!isPublic ? (
+              <p className="text-xs text-slate-500 mt-1 flex items-center gap-2 flex-wrap">
+                {age !== undefined && (
+                  <span className="flex items-center gap-1">
+                    <User className="w-3.5 h-3.5 text-slate-400" />
+                    {age} yrs • {gender}
                   </span>
-                </>
-              )}
-            </p>
+                )}
+                {phone && (
+                  <>
+                    <span>•</span>
+                    <span className="flex items-center gap-1 font-mono text-slate-600">
+                      <Phone className="w-3.5 h-3.5 text-slate-400" />
+                      {phone}
+                    </span>
+                  </>
+                )}
+              </p>
+            ) : (
+              <p className="text-xs text-slate-500 mt-1">
+                Queue Position #{patient.queuePosition || patientsAhead + 1}
+              </p>
+            )}
           </div>
         </div>
 
@@ -117,7 +127,7 @@ export const PatientCard = ({
         )}
       </div>
 
-      {(symptoms || temperature !== undefined) && (
+      {!isPublic && (symptoms || temperature !== undefined) && (
         <div className="mt-3.5 pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
           {symptoms ? (
             <div className="flex items-center gap-2 text-slate-600 flex-1">

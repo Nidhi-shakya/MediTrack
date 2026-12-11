@@ -3,38 +3,53 @@ const bcrypt = require('bcryptjs');
 const Patient = require('../models/Patient');
 const Prescription = require('../models/Prescription');
 const Staff = require('../models/Staff');
+const PatientUser = require('../models/PatientUser');
 const Medication = require('../models/Medication');
 const { getDatabaseStatus } = require('../config/db');
+const { escapeRegex } = require('../middleware/sanitize');
 
-const DEFAULT_HASH = bcrypt.hashSync('1234', 10);
+const MAX_FAILED_LOGIN_ATTEMPTS = 5;
+const LOCK_DURATION_MS = 15 * 60 * 1000;
 
-const initialStaff = [
-  {
-    _id: 'staff_rec_01',
-    username: 'reception',
-    name: 'Front Desk Receptionist (Counter 1)',
-    role: 'reception',
-    passwordHash: process.env.RECEPTION_PIN
-      ? bcrypt.hashSync(process.env.RECEPTION_PIN, 10)
-      : DEFAULT_HASH,
-    refreshTokens: [],
-    isActive: true,
-  },
-  {
-    _id: 'staff_doc_01',
-    username: 'doctor',
-    name: 'Dr. A. Verma (MBBS, MD - General Medicine)',
-    role: 'doctor',
-    passwordHash: process.env.DOCTOR_PIN
-      ? bcrypt.hashSync(process.env.DOCTOR_PIN, 10)
-      : DEFAULT_HASH,
-    refreshTokens: [],
-    isActive: true,
-  },
-];
+const buildInitialStaff = () => {
+  const list = [];
+  const recCred = process.env.RECEPTION_PASSWORD || process.env.RECEPTION_PIN;
+  const docCred = process.env.DOCTOR_PASSWORD || process.env.DOCTOR_PIN;
+
+  if (recCred) {
+    list.push({
+      _id: 'staff_rec_01',
+      username: 'reception',
+      name: 'Front Desk Receptionist (Counter 1)',
+      role: 'reception',
+      passwordHash: bcrypt.hashSync(String(recCred).trim(), 12),
+      refreshTokens: [],
+      failedLoginAttempts: 0,
+      lockUntil: null,
+      passwordChangedAt: null,
+      isActive: true,
+    });
+  }
+
+  if (docCred) {
+    list.push({
+      _id: 'staff_doc_01',
+      username: 'doctor',
+      name: 'Dr. A. Verma (MBBS, MD - General Medicine)',
+      role: 'doctor',
+      passwordHash: bcrypt.hashSync(String(docCred).trim(), 12),
+      refreshTokens: [],
+      failedLoginAttempts: 0,
+      lockUntil: null,
+      passwordChangedAt: null,
+      isActive: true,
+    });
+  }
+
+  return list;
+};
 
 const now = Date.now();
-const oneDay = 24 * 60 * 60 * 1000;
 
 const initialPatients = [
   {
@@ -44,7 +59,7 @@ const initialPatients = [
     age: 68,
     gender: 'Male',
     phone: '9876543210',
-    symptoms: 'Severe Chest Pain, Radiating to Left Arm, Breathing Difficulty',
+    symptoms: 'Chest discomfort and fatigue',
     temperature: 102.4,
     status: 'Waiting',
     prescription: null,
@@ -58,7 +73,7 @@ const initialPatients = [
     age: 54,
     gender: 'Female',
     phone: '9823456789',
-    symptoms: 'High Fever, Chills, Body Aches for 3 Days',
+    symptoms: 'Fever and body aches for 3 days',
     temperature: 100.8,
     status: 'Waiting',
     prescription: null,
@@ -72,92 +87,30 @@ const initialPatients = [
     age: 32,
     gender: 'Female',
     phone: '9899001122',
-    symptoms: 'Routine Antenatal Blood Pressure & Vitamin Review',
+    symptoms: 'Routine blood pressure review',
     temperature: 98.6,
     status: 'In-Consultation',
     prescription: null,
     createdAt: new Date(now - 20 * 60 * 1000).toISOString(),
     updatedAt: new Date(now - 20 * 60 * 1000).toISOString(),
   },
-  {
-    _id: '65f1a101b1c2d3e4f5a00104',
-    tokenNumber: 'T-104',
-    name: 'Vikram Singh',
-    age: 28,
-    gender: 'Male',
-    phone: '9811223344',
-    symptoms: 'Twisted Right Ankle while playing badminton, localized swelling',
-    temperature: 98.4,
-    status: 'Waiting',
-    prescription: null,
-    createdAt: new Date(now - 10 * 60 * 1000).toISOString(),
-    updatedAt: new Date(now - 10 * 60 * 1000).toISOString(),
-  },
 ];
 
-const initialMedications = [
-  {
-    _id: '65f1b201a1b2c3d4e5f00201',
-    name: 'Paracetamol',
-    dosage: '500 mg',
-    frequency: 'Twice Daily',
-    times: ['08:00', '20:00'],
-    startDate: new Date(now - 2 * oneDay).toISOString(),
-    endDate: new Date(now + 3 * oneDay).toISOString(),
-    instructions: 'Take 1 tablet after meals with water.',
-    status: 'active',
-    logs: [{ date: new Date().toISOString().split('T')[0], time: '08:00', status: 'Taken' }],
-    createdAt: new Date(now - 2 * oneDay).toISOString(),
-    updatedAt: new Date(now - 2 * oneDay).toISOString(),
-  },
-  {
-    _id: '65f1b201a1b2c3d4e5f00202',
-    name: 'Amoxicillin',
-    dosage: '250 mg',
-    frequency: 'Thrice Daily',
-    times: ['08:00', '14:00', '20:00'],
-    startDate: new Date(now - 1 * oneDay).toISOString(),
-    endDate: new Date(now + 5 * oneDay).toISOString(),
-    instructions: 'Complete full 5-day antibiotic course.',
-    status: 'active',
-    logs: [],
-    createdAt: new Date(now - 1 * oneDay).toISOString(),
-    updatedAt: new Date(now - 1 * oneDay).toISOString(),
-  },
-  {
-    _id: '65f1b201a1b2c3d4e5f00203',
-    name: 'Multivitamin & Zinc',
-    dosage: '1 Capsule',
-    frequency: 'Once Daily',
-    times: ['09:00'],
-    startDate: new Date(now - 5 * oneDay).toISOString(),
-    endDate: new Date(now + 25 * oneDay).toISOString(),
-    instructions: 'Take in morning with breakfast.',
-    status: 'active',
-    logs: [{ date: new Date().toISOString().split('T')[0], time: '09:00', status: 'Taken' }],
-    createdAt: new Date(now - 5 * oneDay).toISOString(),
-    updatedAt: new Date(now - 5 * oneDay).toISOString(),
-  },
-  {
-    _id: '65f1b201a1b2c3d4e5f00204',
-    name: 'Cetirizine',
-    dosage: '10 mg',
-    frequency: 'Once Daily',
-    times: ['21:00'],
-    startDate: new Date(now - 10 * oneDay).toISOString(),
-    endDate: new Date(now - 1 * oneDay).toISOString(),
-    instructions: 'Take at night before sleep.',
-    status: 'expired',
-    logs: [],
-    createdAt: new Date(now - 10 * oneDay).toISOString(),
-    updatedAt: new Date(now - 1 * oneDay).toISOString(),
-  },
-];
-
-let inMemoryPatients = JSON.parse(JSON.stringify(initialPatients));
+let inMemoryPatients = [];
 let inMemoryPrescriptions = [];
-let inMemoryStaff = JSON.parse(JSON.stringify(initialStaff));
-let inMemoryMedications = JSON.parse(JSON.stringify(initialMedications));
+let inMemoryStaff = [];
+let inMemoryPatientUsers = [];
+let inMemoryMedications = [];
+
+const resetInMemoryStores = () => {
+  inMemoryPatients = JSON.parse(JSON.stringify(initialPatients));
+  inMemoryPrescriptions = [];
+  inMemoryStaff = buildInitialStaff();
+  inMemoryPatientUsers = [];
+  inMemoryMedications = [];
+};
+
+resetInMemoryStores();
 
 let ioInstance = null;
 
@@ -170,20 +123,14 @@ const broadcastQueueUpdate = (action, data = null) => {
     try {
       ioInstance.emit('queue:updated', {
         action,
-        data,
+        tokenNumber: data?.tokenNumber || null,
+        status: data?.status || null,
         timestamp: new Date().toISOString(),
       });
     } catch (err) {
-      console.warn('Socket emit error:', err.message);
+      console.warn('Socket emit warning:', err.message);
     }
   }
-};
-
-const maskPatientName = (fullName) => {
-  if (!fullName) return 'Patient';
-  const parts = fullName.trim().split(' ');
-  if (parts.length === 1) return parts[0];
-  return `${parts[0]} ${parts[parts.length - 1][0] || ''}.`;
 };
 
 const computeMedStatus = (med) => {
@@ -224,10 +171,19 @@ const generateNextToken = async () => {
   return `T-${max + 1}`;
 };
 
+const applyFailedAttempt = (record) => {
+  const attempts = (record.failedLoginAttempts || 0) + 1;
+  record.failedLoginAttempts = attempts;
+  if (attempts >= MAX_FAILED_LOGIN_ATTEMPTS) {
+    record.lockUntil = new Date(Date.now() + LOCK_DURATION_MS);
+  }
+  return { attempts, locked: attempts >= MAX_FAILED_LOGIN_ATTEMPTS };
+};
+
 module.exports = {
   setSocketIO,
   broadcastQueueUpdate,
-  maskPatientName,
+  resetInMemoryStores,
 
   getPatients: async (options = {}) => {
     const { search, status, page, limit } = options;
@@ -235,16 +191,18 @@ module.exports = {
 
     if (getDatabaseStatus().isConnected) {
       const query = {};
-      if (status) query.status = status;
-      if (search && search.trim()) {
-        const regex = new RegExp(search.trim(), 'i');
+      if (status && ['Waiting', 'In-Consultation', 'Completed'].includes(status)) {
+        query.status = status;
+      }
+      if (search && typeof search === 'string' && search.trim()) {
+        const regex = new RegExp(escapeRegex(search.trim()), 'i');
         query.$or = [{ name: regex }, { tokenNumber: regex }, { phone: regex }];
       }
       list = await Patient.find(query).populate('prescription').lean();
     } else {
       list = inMemoryPatients;
       if (status) list = list.filter((p) => p.status === status);
-      if (search && search.trim()) {
+      if (search && typeof search === 'string' && search.trim()) {
         const q = search.trim().toLowerCase();
         list = list.filter(
           (p) =>
@@ -258,8 +216,8 @@ module.exports = {
     const sorted = sortQueue(list);
 
     if (page && limit) {
-      const pageNum = Math.max(1, parseInt(page, 10));
-      const limitNum = Math.max(1, parseInt(limit, 10));
+      const pageNum = Math.max(1, parseInt(page, 10) || 1);
+      const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
       const start = (pageNum - 1) * limitNum;
       return {
         data: sorted.slice(start, start + limitNum),
@@ -277,29 +235,37 @@ module.exports = {
   getPublicQueue: async () => {
     let list = [];
     if (getDatabaseStatus().isConnected) {
-      list = await Patient.find({}, 'tokenNumber name status createdAt').lean();
+      list = await Patient.find(
+        { status: { $in: ['Waiting', 'In-Consultation'] } },
+        'tokenNumber status createdAt'
+      ).lean();
     } else {
-      list = inMemoryPatients.map((p) => ({
-        tokenNumber: p.tokenNumber,
-        name: p.name,
-        status: p.status,
-        createdAt: p.createdAt,
-      }));
+      list = inMemoryPatients
+        .filter((p) => p.status === 'Waiting' || p.status === 'In-Consultation')
+        .map((p) => ({
+          tokenNumber: p.tokenNumber,
+          status: p.status,
+          createdAt: p.createdAt,
+        }));
     }
 
     const sorted = sortQueue(list);
-    return sorted.map((p, idx) => ({
-      tokenNumber: p.tokenNumber,
-      displayName: maskPatientName(p.name),
-      status: p.status,
-      queuePosition: p.status === 'Waiting' ? idx + 1 : null,
-      estimatedWaitMinutes: p.status === 'Waiting' ? (idx + 1) * 10 : 0,
-      registeredAt: p.createdAt,
-    }));
+    let waitingIndex = 0;
+    return sorted.map((p) => {
+      const isWaiting = p.status === 'Waiting';
+      const position = isWaiting ? ++waitingIndex : 0;
+      return {
+        tokenNumber: p.tokenNumber,
+        status: p.status,
+        queuePosition: position,
+        estimatedWaitMinutes: isWaiting ? (position - 1) * 10 : 0,
+      };
+    });
   },
 
   getPatientById: async (id) => {
     if (getDatabaseStatus().isConnected) {
+      if (!mongoose.Types.ObjectId.isValid(id)) return null;
       return Patient.findById(id).populate('prescription').lean();
     }
     const found = inMemoryPatients.find((p) => String(p._id) === String(id));
@@ -316,7 +282,12 @@ module.exports = {
   createPatient: async (patientData) => {
     const tokenNumber = await generateNextToken();
     const payload = {
-      ...patientData,
+      name: patientData.name,
+      age: patientData.age,
+      gender: patientData.gender,
+      phone: patientData.phone,
+      temperature: patientData.temperature,
+      symptoms: patientData.symptoms,
       tokenNumber,
       status: 'Waiting',
       prescription: null,
@@ -325,12 +296,13 @@ module.exports = {
     if (getDatabaseStatus().isConnected) {
       const doc = new Patient(payload);
       const saved = await doc.save();
-      broadcastQueueUpdate('PATIENT_REGISTERED', saved.toObject());
-      return saved.toObject();
+      const obj = saved.toObject();
+      broadcastQueueUpdate('PATIENT_REGISTERED', obj);
+      return obj;
     }
 
     const newPatient = {
-      _id: 'pat_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6),
+      _id: 'pat_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8),
       ...payload,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
@@ -342,6 +314,7 @@ module.exports = {
 
   updatePatientStatus: async (id, newStatus) => {
     if (getDatabaseStatus().isConnected) {
+      if (!mongoose.Types.ObjectId.isValid(id)) return null;
       const updated = await Patient.findByIdAndUpdate(
         id,
         { status: newStatus, updatedAt: new Date() },
@@ -361,16 +334,17 @@ module.exports = {
 
   deletePatient: async (id) => {
     if (getDatabaseStatus().isConnected) {
+      if (!mongoose.Types.ObjectId.isValid(id)) return false;
       const deleted = await Patient.findByIdAndDelete(id).lean();
-      if (deleted) broadcastQueueUpdate('PATIENT_DELETED', { _id: id });
+      if (deleted) broadcastQueueUpdate('PATIENT_DELETED', deleted);
       return !!deleted;
     }
 
-    const prevLen = inMemoryPatients.length;
-    inMemoryPatients = inMemoryPatients.filter((p) => String(p._id) !== String(id));
-    const wasDeleted = inMemoryPatients.length < prevLen;
-    if (wasDeleted) broadcastQueueUpdate('PATIENT_DELETED', { _id: id });
-    return wasDeleted;
+    const idx = inMemoryPatients.findIndex((p) => String(p._id) === String(id));
+    if (idx === -1) return false;
+    const [removed] = inMemoryPatients.splice(idx, 1);
+    broadcastQueueUpdate('PATIENT_DELETED', removed);
+    return true;
   },
 
   callNextPatient: async () => {
@@ -406,34 +380,44 @@ module.exports = {
   },
 
   createPrescription: async (rxData) => {
-    let savedRx = null;
+    const payload = {
+      patientId: rxData.patientId,
+      patientName: rxData.patientName,
+      tokenNumber: rxData.tokenNumber,
+      doctorName: rxData.doctorName,
+      diagnosis: rxData.diagnosis,
+      medicines: rxData.medicines,
+      notes: rxData.notes,
+      doctorNotes: rxData.doctorNotes,
+      followUpDate: rxData.followUpDate,
+    };
 
     if (getDatabaseStatus().isConnected) {
-      const doc = new Prescription(rxData);
-      savedRx = await doc.save();
-      savedRx = savedRx.toObject();
-      await Patient.findByIdAndUpdate(rxData.patientId, {
+      const doc = new Prescription(payload);
+      const saved = await doc.save();
+      const savedRx = saved.toObject();
+      await Patient.findByIdAndUpdate(payload.patientId, {
         status: 'Completed',
         prescription: savedRx._id,
         updatedAt: new Date(),
       });
-    } else {
-      savedRx = {
-        _id: 'rx_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6),
-        ...rxData,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
-      inMemoryPrescriptions.push(savedRx);
-      const pIdx = inMemoryPatients.findIndex((p) => String(p._id) === String(rxData.patientId));
-      if (pIdx !== -1) {
-        inMemoryPatients[pIdx].status = 'Completed';
-        inMemoryPatients[pIdx].prescription = savedRx._id;
-        inMemoryPatients[pIdx].updatedAt = new Date().toISOString();
-      }
+      broadcastQueueUpdate('PRESCRIPTION_ISSUED', { tokenNumber: payload.tokenNumber, status: 'Completed' });
+      return savedRx;
     }
 
-    broadcastQueueUpdate('PRESCRIPTION_CREATED', savedRx);
+    const savedRx = {
+      _id: 'rx_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8),
+      ...payload,
+      createdAt: new Date().toISOString(),
+    };
+    inMemoryPrescriptions.push(savedRx);
+    const patIdx = inMemoryPatients.findIndex((p) => String(p._id) === String(payload.patientId));
+    if (patIdx !== -1) {
+      inMemoryPatients[patIdx].status = 'Completed';
+      inMemoryPatients[patIdx].prescription = savedRx;
+      inMemoryPatients[patIdx].updatedAt = new Date().toISOString();
+    }
+    broadcastQueueUpdate('PRESCRIPTION_ISSUED', { tokenNumber: payload.tokenNumber, status: 'Completed' });
     return savedRx;
   },
 
@@ -446,6 +430,7 @@ module.exports = {
 
   getPrescriptionsByPatientId: async (patientId) => {
     if (getDatabaseStatus().isConnected) {
+      if (!mongoose.Types.ObjectId.isValid(patientId)) return [];
       return Prescription.find({ patientId }).sort({ createdAt: -1 }).lean();
     }
     return inMemoryPrescriptions
@@ -456,24 +441,7 @@ module.exports = {
   findStaffByUsername: async (username) => {
     const cleanUser = String(username).toLowerCase().trim();
     if (getDatabaseStatus().isConnected) {
-      let staff = await Staff.findOne({ username: cleanUser, isActive: true });
-      if (!staff) {
-        const fallback = initialStaff.find((s) => s.username === cleanUser);
-        if (fallback) {
-          try {
-            staff = await Staff.create({
-              username: fallback.username,
-              name: fallback.name,
-              role: fallback.role,
-              passwordHash: fallback.passwordHash,
-              isActive: true,
-            });
-          } catch (e) {
-            staff = await Staff.findOne({ username: cleanUser, isActive: true });
-          }
-        }
-      }
-      return staff;
+      return Staff.findOne({ username: cleanUser, isActive: true });
     }
     return inMemoryStaff.find((s) => s.username === cleanUser && s.isActive) || null;
   },
@@ -481,24 +449,7 @@ module.exports = {
   findStaffByRole: async (role) => {
     const cleanRole = String(role).toLowerCase().trim();
     if (getDatabaseStatus().isConnected) {
-      let staff = await Staff.findOne({ role: cleanRole, isActive: true });
-      if (!staff) {
-        const fallback = initialStaff.find((s) => s.role === cleanRole);
-        if (fallback) {
-          try {
-            staff = await Staff.create({
-              username: fallback.username,
-              name: fallback.name,
-              role: fallback.role,
-              passwordHash: fallback.passwordHash,
-              isActive: true,
-            });
-          } catch (e) {
-            staff = await Staff.findOne({ role: cleanRole, isActive: true });
-          }
-        }
-      }
-      return staff;
+      return Staff.findOne({ role: cleanRole, isActive: true });
     }
     return inMemoryStaff.find((s) => s.role === cleanRole && s.isActive) || null;
   },
@@ -509,6 +460,36 @@ module.exports = {
       return Staff.findOne({ _id: id, isActive: true });
     }
     return inMemoryStaff.find((s) => String(s._id) === String(id) && s.isActive) || null;
+  },
+
+  recordStaffFailedLogin: async (staffId) => {
+    if (getDatabaseStatus().isConnected) {
+      const staff = await Staff.findById(staffId);
+      if (!staff) return { attempts: 0, locked: false };
+      const result = applyFailedAttempt(staff);
+      await staff.save();
+      return result;
+    }
+    const staff = inMemoryStaff.find((s) => String(s._id) === String(staffId));
+    if (!staff) return { attempts: 0, locked: false };
+    return applyFailedAttempt(staff);
+  },
+
+  resetStaffFailedLogins: async (staffId) => {
+    if (getDatabaseStatus().isConnected) {
+      await Staff.findByIdAndUpdate(staffId, {
+        failedLoginAttempts: 0,
+        lockUntil: null,
+        lastLogin: new Date(),
+      });
+      return;
+    }
+    const staff = inMemoryStaff.find((s) => String(s._id) === String(staffId));
+    if (staff) {
+      staff.failedLoginAttempts = 0;
+      staff.lockUntil = null;
+      staff.lastLogin = new Date().toISOString();
+    }
   },
 
   saveRefreshToken: async (staffId, tokenHash, expiresAt) => {
@@ -597,12 +578,14 @@ module.exports = {
   },
 
   updateStaffPassword: async (staffId, newPassword) => {
-    const newHash = await bcrypt.hash(String(newPassword).trim(), 10);
+    const newHash = await bcrypt.hash(String(newPassword).trim(), 12);
+    const nowDate = new Date();
     if (getDatabaseStatus().isConnected) {
       if (!mongoose.Types.ObjectId.isValid(staffId)) return false;
       const staff = await Staff.findById(staffId);
       if (!staff) return false;
       staff.passwordHash = newHash;
+      staff.passwordChangedAt = nowDate;
       staff.refreshTokens = [];
       await staff.save();
       return true;
@@ -610,26 +593,199 @@ module.exports = {
     const staff = inMemoryStaff.find((s) => String(s._id) === String(staffId));
     if (!staff) return false;
     staff.passwordHash = newHash;
+    staff.passwordChangedAt = nowDate.toISOString();
     staff.refreshTokens = [];
     return true;
   },
 
+  createPatientUser: async ({ name, identifier, password }) => {
+    const cleanId = String(identifier).toLowerCase().trim();
+    const passwordHash = await bcrypt.hash(String(password).trim(), 12);
+
+    if (getDatabaseStatus().isConnected) {
+      const existing = await PatientUser.findOne({ identifier: cleanId });
+      if (existing) {
+        const err = new Error('An account with this email or mobile number already exists.');
+        err.statusCode = 409;
+        throw err;
+      }
+      const created = await PatientUser.create({
+        name: name.trim(),
+        identifier: cleanId,
+        passwordHash,
+      });
+      return created;
+    }
+
+    const exists = inMemoryPatientUsers.find((u) => u.identifier === cleanId);
+    if (exists) {
+      const err = new Error('An account with this email or mobile number already exists.');
+      err.statusCode = 409;
+      throw err;
+    }
+
+    const user = {
+      _id: 'puser_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8),
+      name: name.trim(),
+      identifier: cleanId,
+      passwordHash,
+      refreshTokens: [],
+      failedLoginAttempts: 0,
+      lockUntil: null,
+      isActive: true,
+      createdAt: new Date().toISOString(),
+    };
+    inMemoryPatientUsers.push(user);
+    return user;
+  },
+
+  findPatientUserByIdentifier: async (identifier) => {
+    const cleanId = String(identifier).toLowerCase().trim();
+    if (getDatabaseStatus().isConnected) {
+      return PatientUser.findOne({ identifier: cleanId, isActive: true });
+    }
+    return inMemoryPatientUsers.find((u) => u.identifier === cleanId && u.isActive) || null;
+  },
+
+  findPatientUserById: async (id) => {
+    if (getDatabaseStatus().isConnected) {
+      if (!mongoose.Types.ObjectId.isValid(id)) return null;
+      return PatientUser.findOne({ _id: id, isActive: true });
+    }
+    return inMemoryPatientUsers.find((u) => String(u._id) === String(id) && u.isActive) || null;
+  },
+
+  recordPatientFailedLogin: async (userId) => {
+    if (getDatabaseStatus().isConnected) {
+      const user = await PatientUser.findById(userId);
+      if (!user) return { attempts: 0, locked: false };
+      const result = applyFailedAttempt(user);
+      await user.save();
+      return result;
+    }
+    const user = inMemoryPatientUsers.find((u) => String(u._id) === String(userId));
+    if (!user) return { attempts: 0, locked: false };
+    return applyFailedAttempt(user);
+  },
+
+  resetPatientFailedLogins: async (userId) => {
+    if (getDatabaseStatus().isConnected) {
+      await PatientUser.findByIdAndUpdate(userId, {
+        failedLoginAttempts: 0,
+        lockUntil: null,
+      });
+      return;
+    }
+    const user = inMemoryPatientUsers.find((u) => String(u._id) === String(userId));
+    if (user) {
+      user.failedLoginAttempts = 0;
+      user.lockUntil = null;
+    }
+  },
+
+  savePatientRefreshToken: async (userId, tokenHash, expiresAt) => {
+    if (getDatabaseStatus().isConnected) {
+      const user = await PatientUser.findById(userId);
+      if (!user) return false;
+      const nowDate = new Date();
+      const validTokens = (user.refreshTokens || []).filter((t) => new Date(t.expiresAt) > nowDate);
+      validTokens.push({ tokenHash, expiresAt, createdAt: nowDate });
+      user.refreshTokens = validTokens.slice(-5);
+      await user.save();
+      return true;
+    }
+    const user = inMemoryPatientUsers.find((u) => String(u._id) === String(userId));
+    if (!user) return false;
+    const nowTime = Date.now();
+    user.refreshTokens = (user.refreshTokens || []).filter((t) => new Date(t.expiresAt).getTime() > nowTime);
+    user.refreshTokens.push({ tokenHash, expiresAt, createdAt: new Date().toISOString() });
+    user.refreshTokens = user.refreshTokens.slice(-5);
+    return true;
+  },
+
+  hasPatientRefreshToken: async (userId, tokenHash) => {
+    const nowTime = Date.now();
+    if (getDatabaseStatus().isConnected) {
+      if (!mongoose.Types.ObjectId.isValid(userId)) return false;
+      const user = await PatientUser.findOne({ _id: userId, isActive: true });
+      if (!user || !Array.isArray(user.refreshTokens)) return false;
+      return user.refreshTokens.some(
+        (t) => t.tokenHash === tokenHash && new Date(t.expiresAt).getTime() > nowTime
+      );
+    }
+    const user = inMemoryPatientUsers.find((u) => String(u._id) === String(userId) && u.isActive);
+    if (!user || !Array.isArray(user.refreshTokens)) return false;
+    return user.refreshTokens.some(
+      (t) => t.tokenHash === tokenHash && new Date(t.expiresAt).getTime() > nowTime
+    );
+  },
+
+  rotatePatientRefreshToken: async (userId, oldTokenHash, newTokenHash, newExpiresAt) => {
+    const nowDate = new Date();
+    if (getDatabaseStatus().isConnected) {
+      const user = await PatientUser.findById(userId);
+      if (!user) return false;
+      const filtered = (user.refreshTokens || []).filter(
+        (t) => t.tokenHash !== oldTokenHash && new Date(t.expiresAt) > nowDate
+      );
+      filtered.push({ tokenHash: newTokenHash, expiresAt: newExpiresAt, createdAt: nowDate });
+      user.refreshTokens = filtered.slice(-5);
+      await user.save();
+      return true;
+    }
+    const user = inMemoryPatientUsers.find((u) => String(u._id) === String(userId));
+    if (!user) return false;
+    const nowTime = Date.now();
+    user.refreshTokens = (user.refreshTokens || []).filter(
+      (t) => t.tokenHash !== oldTokenHash && new Date(t.expiresAt).getTime() > nowTime
+    );
+    user.refreshTokens.push({ tokenHash: newTokenHash, expiresAt: newExpiresAt, createdAt: new Date().toISOString() });
+    user.refreshTokens = user.refreshTokens.slice(-5);
+    return true;
+  },
+
+  revokePatientRefreshToken: async (userId, tokenHash = null) => {
+    if (getDatabaseStatus().isConnected) {
+      if (!mongoose.Types.ObjectId.isValid(userId)) return false;
+      const user = await PatientUser.findById(userId);
+      if (!user) return false;
+      if (tokenHash) {
+        user.refreshTokens = (user.refreshTokens || []).filter((t) => t.tokenHash !== tokenHash);
+      } else {
+        user.refreshTokens = [];
+      }
+      await user.save();
+      return true;
+    }
+    const user = inMemoryPatientUsers.find((u) => String(u._id) === String(userId));
+    if (!user) return false;
+    if (tokenHash) {
+      user.refreshTokens = (user.refreshTokens || []).filter((t) => t.tokenHash !== tokenHash);
+    } else {
+      user.refreshTokens = [];
+    }
+    return true;
+  },
+
   getMedications: async (options = {}) => {
-    const { status, search } = options;
+    const { ownerId, status, search } = options;
+    if (!ownerId) return [];
     let list = [];
 
     if (getDatabaseStatus().isConnected) {
-      const query = {};
-      if (status && status !== 'all') query.status = status;
-      if (search && search.trim()) {
-        const regex = new RegExp(search.trim(), 'i');
+      const query = { ownerId: String(ownerId) };
+      if (status && status !== 'all' && ['active', 'completed', 'expired'].includes(status)) {
+        query.status = status;
+      }
+      if (search && typeof search === 'string' && search.trim()) {
+        const regex = new RegExp(escapeRegex(search.trim()), 'i');
         query.$or = [{ name: regex }, { instructions: regex }];
       }
       list = await Medication.find(query).sort({ createdAt: -1 }).lean();
     } else {
-      list = inMemoryMedications;
+      list = inMemoryMedications.filter((m) => String(m.ownerId) === String(ownerId));
       if (status && status !== 'all') list = list.filter((m) => m.status === status);
-      if (search && search.trim()) {
+      if (search && typeof search === 'string' && search.trim()) {
         const q = search.trim().toLowerCase();
         list = list.filter(
           (m) =>
@@ -644,6 +800,7 @@ module.exports = {
 
   getMedicationById: async (id) => {
     if (getDatabaseStatus().isConnected) {
+      if (!mongoose.Types.ObjectId.isValid(id)) return null;
       const med = await Medication.findById(id).lean();
       return med ? { ...med, status: computeMedStatus(med) } : null;
     }
@@ -653,7 +810,18 @@ module.exports = {
 
   createMedication: async (data) => {
     const status = data.status || computeMedStatus(data);
-    const payload = { ...data, status, logs: data.logs || [] };
+    const payload = {
+      ownerId: String(data.ownerId),
+      name: data.name,
+      dosage: data.dosage,
+      frequency: data.frequency,
+      times: data.times,
+      startDate: data.startDate,
+      endDate: data.endDate,
+      instructions: data.instructions || '',
+      status,
+      logs: [],
+    };
 
     if (getDatabaseStatus().isConnected) {
       const doc = new Medication(payload);
@@ -663,7 +831,7 @@ module.exports = {
     }
 
     const newMed = {
-      _id: 'med_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6),
+      _id: 'med_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8),
       ...payload,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
@@ -673,10 +841,19 @@ module.exports = {
   },
 
   updateMedication: async (id, updateData) => {
+    const safeUpdate = {};
+    const allowedKeys = ['name', 'dosage', 'frequency', 'times', 'startDate', 'endDate', 'instructions', 'status'];
+    for (const key of allowedKeys) {
+      if (updateData[key] !== undefined) {
+        safeUpdate[key] = updateData[key];
+      }
+    }
+
     if (getDatabaseStatus().isConnected) {
+      if (!mongoose.Types.ObjectId.isValid(id)) return null;
       const updated = await Medication.findByIdAndUpdate(
         id,
-        { ...updateData, updatedAt: new Date() },
+        { ...safeUpdate, updatedAt: new Date() },
         { new: true, runValidators: true }
       ).lean();
       return updated ? { ...updated, status: computeMedStatus(updated) } : null;
@@ -686,7 +863,7 @@ module.exports = {
     if (idx === -1) return null;
     inMemoryMedications[idx] = {
       ...inMemoryMedications[idx],
-      ...updateData,
+      ...safeUpdate,
       updatedAt: new Date().toISOString(),
     };
     inMemoryMedications[idx].status = computeMedStatus(inMemoryMedications[idx]);
@@ -695,6 +872,7 @@ module.exports = {
 
   deleteMedication: async (id) => {
     if (getDatabaseStatus().isConnected) {
+      if (!mongoose.Types.ObjectId.isValid(id)) return false;
       const deleted = await Medication.findByIdAndDelete(id).lean();
       return !!deleted;
     }
@@ -708,6 +886,7 @@ module.exports = {
     const logEntry = { date, time, status, recordedAt: new Date().toISOString() };
 
     if (getDatabaseStatus().isConnected) {
+      if (!mongoose.Types.ObjectId.isValid(id)) return null;
       const med = await Medication.findById(id);
       if (!med) return null;
       if (!Array.isArray(med.logs)) med.logs = [];
@@ -739,48 +918,53 @@ module.exports = {
   seedDatabase: async () => {
     if (!getDatabaseStatus().isConnected) return;
     try {
-      const recExists = await Staff.findOne({ username: 'reception' });
-      if (!recExists) {
-        await Staff.create({
+      const staffSeeds = [
+        {
           username: 'reception',
           name: 'Front Desk Receptionist (Counter 1)',
           role: 'reception',
-          passwordHash: process.env.RECEPTION_PIN
-            ? bcrypt.hashSync(process.env.RECEPTION_PIN, 10)
-            : DEFAULT_HASH,
-          isActive: true,
-        });
-      }
-
-      const docExists = await Staff.findOne({ username: 'doctor' });
-      if (!docExists) {
-        await Staff.create({
+          cred: process.env.RECEPTION_PASSWORD || process.env.RECEPTION_PIN,
+        },
+        {
           username: 'doctor',
           name: 'Dr. A. Verma (MBBS, MD - General Medicine)',
           role: 'doctor',
-          passwordHash: process.env.DOCTOR_PIN
-            ? bcrypt.hashSync(process.env.DOCTOR_PIN, 10)
-            : DEFAULT_HASH,
-          isActive: true,
-        });
+          cred: process.env.DOCTOR_PASSWORD || process.env.DOCTOR_PIN,
+        },
+      ];
+
+      for (const item of staffSeeds) {
+        if (!item.cred) continue;
+        const cleanCred = String(item.cred).trim();
+        const existing = await Staff.findOne({ username: item.username });
+        if (!existing) {
+          await Staff.create({
+            username: item.username,
+            name: item.name,
+            role: item.role,
+            passwordHash: bcrypt.hashSync(cleanCred, 12),
+            isActive: true,
+          });
+        } else if (
+          bcrypt.compareSync('1234', existing.passwordHash) ||
+          (!existing.passwordChangedAt && !bcrypt.compareSync(cleanCred, existing.passwordHash))
+        ) {
+          existing.passwordHash = bcrypt.hashSync(cleanCred, 12);
+          existing.failedLoginAttempts = 0;
+          existing.lockUntil = null;
+          await existing.save();
+        }
       }
 
-      const patientCount = await Patient.countDocuments();
-      if (patientCount === 0) {
-        const patientDocs = initialPatients.map((p) => ({
-          ...p,
-          _id: new mongoose.Types.ObjectId(p._id),
-        }));
-        await Patient.insertMany(patientDocs);
-      }
-
-      const medCount = await Medication.countDocuments();
-      if (medCount === 0) {
-        const medDocs = initialMedications.map((m) => ({
-          ...m,
-          _id: new mongoose.Types.ObjectId(m._id),
-        }));
-        await Medication.insertMany(medDocs);
+      if (process.env.NODE_ENV !== 'production') {
+        const patientCount = await Patient.countDocuments();
+        if (patientCount === 0) {
+          const patientDocs = initialPatients.map((p) => ({
+            ...p,
+            _id: new mongoose.Types.ObjectId(p._id),
+          }));
+          await Patient.insertMany(patientDocs);
+        }
       }
     } catch (err) {
       console.warn('Database seed warning:', err.message);

@@ -43,17 +43,6 @@ const patientSchema = new mongoose.Schema(
       min: [95, 'Body temperature cannot be lower than 95°F'],
       max: [108, 'Body temperature cannot exceed 108°F'],
     },
-    priority: {
-      type: String,
-      enum: ['High', 'Medium', 'Normal'],
-      default: 'Normal',
-    },
-    riskScore: {
-      type: Number,
-      min: 0,
-      max: 100,
-      default: 0,
-    },
     status: {
       type: String,
       required: true,
@@ -67,14 +56,14 @@ const patientSchema = new mongoose.Schema(
     },
   },
   {
-    timestamps: true, 
+    timestamps: true,
+    strict: true,
   }
 );
 
-patientSchema.index({ status: 1, priority: 1, createdAt: 1 });
+patientSchema.index({ status: 1, createdAt: 1 });
 patientSchema.index({ tokenNumber: 1 });
 patientSchema.index({ name: 1 });
 patientSchema.index({ createdAt: -1 });
 
 module.exports = mongoose.model('Patient', patientSchema);
-

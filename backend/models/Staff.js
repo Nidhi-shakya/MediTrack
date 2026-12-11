@@ -49,6 +49,18 @@ const staffSchema = new mongoose.Schema(
       type: [refreshTokenSchema],
       default: [],
     },
+    failedLoginAttempts: {
+      type: Number,
+      default: 0,
+    },
+    lockUntil: {
+      type: Date,
+      default: null,
+    },
+    passwordChangedAt: {
+      type: Date,
+      default: null,
+    },
     isActive: {
       type: Boolean,
       default: true,
@@ -68,7 +80,7 @@ staffSchema.pre('save', async function (next) {
     return next();
   }
   if (!/^\$2[aby]\$\d{2}\$/.test(this.passwordHash)) {
-    this.passwordHash = await bcrypt.hash(String(this.passwordHash), 10);
+    this.passwordHash = await bcrypt.hash(String(this.passwordHash), 12);
   }
   next();
 });

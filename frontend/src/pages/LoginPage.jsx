@@ -2,13 +2,11 @@ import React, { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useClinic } from '../context/ClinicContext';
 import {
-  Lock,
   ShieldCheck,
   Stethoscope,
   ClipboardList,
   AlertCircle,
   KeyRound,
-  CheckCircle2,
   ArrowRight,
 } from 'lucide-react';
 
@@ -17,31 +15,26 @@ export const LoginPage = () => {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [pin, setPin] = useState('');
+  const [password, setPassword] = useState('');
   const [role, setRole] = useState('reception');
-  const [pinError, setPinError] = useState('');
+  const [passwordError, setPasswordError] = useState('');
 
   const from = location.state?.from?.pathname || (role === 'doctor' ? '/doctor' : '/reception');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    if (!pin || pin.trim().length !== 4 || !/^\d{4}$/.test(pin)) {
-      setPinError('Please enter a valid 4-digit numeric PIN.');
+    if (!password || password.trim().length < 8) {
+      setPasswordError('Please enter your staff password (minimum 8 characters).');
       return;
     }
 
-    setPinError('');
-    const res = await loginStaff(pin, role);
+    setPasswordError('');
+    const res = await loginStaff(password, role);
     if (res.success) {
+      setPassword('');
       navigate(from, { replace: true });
     }
-  };
-
-  const handleQuickDemoFill = (selectedRole) => {
-    setPin('1234');
-    setRole(selectedRole);
-    setPinError('');
   };
 
   return (
@@ -57,41 +50,6 @@ export const LoginPage = () => {
           <p className="text-xs text-slate-500 mt-1">
             Access protected clinical terminals (Reception Desk & Doctor Cabin).
           </p>
-        </div>
-
-        <div className="space-y-2">
-          <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 block text-center">
-            One-Click Viva Evaluation Auto-Fill
-          </span>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => handleQuickDemoFill('reception')}
-              className={`p-3 rounded-2xl border text-left transition ${
-                role === 'reception' && pin === '1234'
-                  ? 'border-teal-500 bg-teal-50/50 ring-2 ring-teal-500/20'
-                  : 'border-slate-200 hover:border-slate-300 bg-slate-50'
-              }`}
-            >
-              <ClipboardList className="w-4 h-4 text-teal-600 mb-1" />
-              <p className="text-xs font-bold text-slate-900">Reception Desk</p>
-              <p className="text-[10px] text-slate-500">PIN: 1234</p>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleQuickDemoFill('doctor')}
-              className={`p-3 rounded-2xl border text-left transition ${
-                role === 'doctor' && pin === '1234'
-                  ? 'border-blue-500 bg-blue-50/50 ring-2 ring-blue-500/20'
-                  : 'border-slate-200 hover:border-slate-300 bg-slate-50'
-              }`}
-            >
-              <Stethoscope className="w-4 h-4 text-blue-600 mb-1" />
-              <p className="text-xs font-bold text-slate-900">Doctor Portal</p>
-              <p className="text-[10px] text-slate-500">PIN: 1234</p>
-            </button>
-          </div>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -115,6 +73,7 @@ export const LoginPage = () => {
                   onChange={() => setRole('reception')}
                   className="hidden"
                 />
+                <ClipboardList className="w-4 h-4" />
                 Receptionist
               </label>
 
@@ -133,6 +92,7 @@ export const LoginPage = () => {
                   onChange={() => setRole('doctor')}
                   className="hidden"
                 />
+                <Stethoscope className="w-4 h-4" />
                 Doctor (MD)
               </label>
             </div>
@@ -148,20 +108,20 @@ export const LoginPage = () => {
               </div>
               <input
                 type="password"
-                maxLength="4"
-                value={pin}
+                autoComplete="current-password"
+                value={password}
                 onChange={(e) => {
-                  setPin(e.target.value);
-                  if (pinError) setPinError('');
+                  setPassword(e.target.value);
+                  if (passwordError) setPasswordError('');
                 }}
-                placeholder="4-digit PIN (e.g. 1234)"
-                className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-sm tracking-widest focus:outline-none focus:ring-2 focus:ring-teal-200 focus:border-teal-500"
+                placeholder="Enter authorized staff password"
+                className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-200 focus:border-teal-500"
               />
             </div>
-            {pinError && (
+            {passwordError && (
               <p className="text-rose-600 text-xs mt-1 font-medium flex items-center gap-1">
                 <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                {pinError}
+                {passwordError}
               </p>
             )}
           </div>
@@ -177,10 +137,9 @@ export const LoginPage = () => {
         </form>
 
         <div className="text-center pt-2 border-t border-slate-100 text-[11px] text-slate-400">
-          Evaluator Hint: {t.demoPinHint}
+          Protected by Bcrypt, HttpOnly Refresh Sessions & Rate Limiting
         </div>
       </div>
     </div>
   );
 };
-

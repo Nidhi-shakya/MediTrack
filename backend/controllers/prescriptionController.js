@@ -1,8 +1,10 @@
 const storage = require('../services/storageService');
+const { recordAudit, getClientIp } = require('../services/auditService');
 
 const createPrescription = async (req, res, next) => {
+  const ip = getClientIp(req);
   try {
-    const { patientId, diagnosis, medicines, notes, doctorNotes, followUpDate, doctorName } = req.body;
+    const { patientId, diagnosis, medicines, notes, doctorNotes, followUpDate } = req.body;
 
     const patient = await storage.getPatientById(patientId);
     if (!patient) {
@@ -17,15 +19,25 @@ const createPrescription = async (req, res, next) => {
       patientId: patient._id,
       patientName: patient.name,
       tokenNumber: patient.tokenNumber,
-      doctorName: doctorName || req.user.name || 'Dr. A. Verma (MBBS, MD - General Medicine)',
-      diagnosis: diagnosis.trim(),
+      doctorName: req.user.name,
+      diagnosis,
       medicines,
-      notes: (notes || doctorNotes || 'Drink plenty of warm water and take medications as prescribed.').trim(),
-      doctorNotes: (doctorNotes || notes || '').trim(),
+      notes: notes || doctorNotes || '',
+      doctorNotes: doctorNotes || notes || '',
       followUpDate: followUpDate || 'After 3 Days',
     };
 
     const savedPrescription = await storage.createPrescription(prescriptionPayload);
+
+    await recordAudit({
+      event: 'PRESCRIPTION_ISSUED',
+      actorId: req.user.id,
+      actorRole: req.user.role,
+      targetType: 'prescription',
+      targetId: String(savedPrescription._id),
+      ip,
+      outcome: 'SUCCESS',
+    });
 
     return res.status(201).json({
       success: true,
@@ -71,4 +83,3 @@ module.exports = {
   getAllPrescriptions,
   getPrescriptionByPatientId,
 };
-

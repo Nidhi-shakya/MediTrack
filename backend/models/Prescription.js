@@ -57,7 +57,7 @@ const prescriptionSchema = new mongoose.Schema(
     },
     notes: {
       type: String,
-      default: 'Drink plenty of warm water. Avoid oily and cold foods. Review after 3 days if symptoms persist.',
+      default: '',
     },
     doctorNotes: {
       type: String,

@@ -57,12 +57,11 @@ const translations = {
     clinicalNotes: 'Special Advice / Doctor Notes',
     saveAndPrint: 'Save & Print Digital Prescription',
     staffLoginTitle: 'Clinic Staff Authentication',
-    enterPin: 'Enter Security PIN or Password',
+    enterPin: 'Enter Staff Password',
     selectRole: 'Select Staff Role',
     receptionRole: 'Receptionist / Front Desk',
     doctorRole: 'Consulting Physician / Doctor',
     signIn: 'Verify & Sign In',
-    demoPinHint: 'Staff PIN: 1234 (Bcrypt verified)',
   },
 };
 
@@ -79,6 +78,9 @@ export const ClinicProvider = ({ children }) => {
   const [successMessage, setSuccessMessage] = useState(null);
   const [systemStatus, setSystemStatus] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [staffUser, setStaffUser] = useState(null);
+  const [patientUser, setPatientUser] = useState(null);
+  const [sessionChecked, setSessionChecked] = useState(false);
 
   const [notificationPermission, setNotificationPermission] = useState(() => {
     return typeof window !== 'undefined' && 'Notification' in window
@@ -86,16 +88,10 @@ export const ClinicProvider = ({ children }) => {
       : 'default';
   });
 
-  const [staffUser, setStaffUser] = useState(() => {
-    try {
-      const saved = localStorage.getItem('meditrack_staff');
-      return saved ? JSON.parse(saved) : null;
-    } catch {
-      return null;
-    }
-  });
-
   const t = translations[language] || translations.en;
+  const staffRefreshPromiseRef = useRef(null);
+  const patientRefreshPromiseRef = useRef(null);
+  const csrfTokenRef = useRef(null);
 
   useEffect(() => {
     if (successMessage) {
@@ -111,72 +107,150 @@ export const ClinicProvider = ({ children }) => {
     }
   }, [error]);
 
-  const refreshPromiseRef = useRef(null);
-
-  const handleAuthExpiry = useCallback(() => {
-    setStaffUser(null);
-    localStorage.removeItem('meditrack_staff');
-    setError('Your session has expired. Please sign in again.');
+  const ensureCsrfToken = useCallback(async () => {
+    if (csrfTokenRef.current) return csrfTokenRef.current;
+    try {
+      const res = await fetch(`${BASE_URL}/auth/csrf-token`, {
+        method: 'GET',
+        credentials: 'include',
+      });
+      if (!res.ok) return null;
+      const json = await res.json();
+      if (json?.csrfToken) {
+        csrfTokenRef.current = json.csrfToken;
+        return json.csrfToken;
+      }
+    } catch {
+    }
+    return null;
   }, []);
 
-  const refreshAccessToken = useCallback(async () => {
-    if (refreshPromiseRef.current) {
-      return refreshPromiseRef.current;
+  const handleStaffAuthExpiry = useCallback(() => {
+    setStaffUser(null);
+    setPatients([]);
+    setPrescriptions([]);
+    setError('Your staff session has expired. Please sign in again.');
+  }, []);
+
+  const handlePatientAuthExpiry = useCallback(() => {
+    setPatientUser(null);
+    setMedications([]);
+    setError('Your medication reminder session has expired. Please sign in again.');
+  }, []);
+
+  const refreshStaffAccessToken = useCallback(async () => {
+    if (staffRefreshPromiseRef.current) {
+      return staffRefreshPromiseRef.current;
     }
 
     const doRefresh = async () => {
-      let stored = staffUser;
-      if (!stored) {
-        try {
-          const saved = localStorage.getItem('meditrack_staff');
-          stored = saved ? JSON.parse(saved) : null;
-        } catch {
-          stored = null;
-        }
-      }
-
-      if (!stored?.refreshToken) {
-        return null;
-      }
+      const csrf = await ensureCsrfToken();
+      const headers = { 'Content-Type': 'application/json' };
+      if (csrf) headers['X-CSRF-Token'] = csrf;
 
       const res = await fetch(`${BASE_URL}/auth/refresh`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         credentials: 'include',
-        body: JSON.stringify({ refreshToken: stored.refreshToken }),
       });
 
-      if (!res.ok) {
-        return null;
-      }
-
+      if (!res.ok) return null;
       const json = await res.json();
-      if (!json.success || !json.token) {
-        return null;
+      if (!json.success || !json.token || !json.user) return null;
+
+      if (json.csrfToken) {
+        csrfTokenRef.current = json.csrfToken;
       }
 
-      const updatedUser = {
-        ...stored,
+      const restoredUser = {
+        id: json.user.id,
+        role: json.user.role,
+        name: json.user.name,
+        username: json.user.username,
         token: json.token,
-        refreshToken: json.refreshToken || stored.refreshToken,
       };
-      setStaffUser(updatedUser);
-      localStorage.setItem('meditrack_staff', JSON.stringify(updatedUser));
-      return updatedUser.token;
+      setStaffUser(restoredUser);
+      return restoredUser.token;
     };
 
-    refreshPromiseRef.current = doRefresh().finally(() => {
-      refreshPromiseRef.current = null;
+    staffRefreshPromiseRef.current = doRefresh().finally(() => {
+      staffRefreshPromiseRef.current = null;
     });
 
-    return refreshPromiseRef.current;
-  }, [staffUser]);
+    return staffRefreshPromiseRef.current;
+  }, [ensureCsrfToken]);
+
+  const refreshPatientAccessToken = useCallback(async () => {
+    if (patientRefreshPromiseRef.current) {
+      return patientRefreshPromiseRef.current;
+    }
+
+    const doRefresh = async () => {
+      const csrf = await ensureCsrfToken();
+      const headers = { 'Content-Type': 'application/json' };
+      if (csrf) headers['X-CSRF-Token'] = csrf;
+
+      const res = await fetch(`${BASE_URL}/auth/patient/refresh`, {
+        method: 'POST',
+        headers,
+        credentials: 'include',
+      });
+
+      if (!res.ok) return null;
+      const json = await res.json();
+      if (!json.success || !json.token || !json.patientUser) return null;
+
+      if (json.csrfToken) {
+        csrfTokenRef.current = json.csrfToken;
+      }
+
+      const restored = {
+        ...json.patientUser,
+        token: json.token,
+      };
+      setPatientUser(restored);
+      return restored.token;
+    };
+
+    patientRefreshPromiseRef.current = doRefresh().finally(() => {
+      patientRefreshPromiseRef.current = null;
+    });
+
+    return patientRefreshPromiseRef.current;
+  }, [ensureCsrfToken]);
+
+  useEffect(() => {
+    let active = true;
+    const bootstrapSessions = async () => {
+      try {
+        await ensureCsrfToken();
+        await Promise.allSettled([
+          refreshStaffAccessToken(),
+          refreshPatientAccessToken(),
+        ]);
+      } finally {
+        if (active) setSessionChecked(true);
+      }
+    };
+    bootstrapSessions();
+    return () => {
+      active = false;
+    };
+  }, [ensureCsrfToken, refreshStaffAccessToken, refreshPatientAccessToken]);
 
   const request = useCallback(
-    async (path, method = 'GET', body = null, needAuth = false) => {
+    async (path, method = 'GET', body = null, authMode = false) => {
+      const mode = authMode === true ? 'staff' : authMode === false ? 'none' : authMode;
+
+      const getActiveToken = () => {
+        if (mode === 'staff') return staffUser?.token || null;
+        if (mode === 'medication') return patientUser?.token || staffUser?.token || null;
+        return null;
+      };
+
       const buildHeaders = (authToken) => {
         const headers = { 'Content-Type': 'application/json' };
-        if (needAuth && authToken) {
+        if (mode !== 'none' && authToken) {
           headers['Authorization'] = `Bearer ${authToken}`;
         }
         return headers;
@@ -184,13 +258,23 @@ export const ClinicProvider = ({ children }) => {
 
       let res = await fetch(`${BASE_URL}${path}`, {
         method,
-        headers: buildHeaders(staffUser?.token),
+        headers: buildHeaders(getActiveToken()),
         credentials: 'include',
         body: body ? JSON.stringify(body) : null,
       });
 
-      if (res.status === 401 && needAuth) {
-        const newToken = await refreshAccessToken();
+      if (res.status === 401 && mode !== 'none') {
+        let newToken = null;
+        if (mode === 'staff') {
+          newToken = await refreshStaffAccessToken();
+        } else if (mode === 'medication') {
+          if (patientUser) {
+            newToken = await refreshPatientAccessToken();
+          } else if (staffUser) {
+            newToken = await refreshStaffAccessToken();
+          }
+        }
+
         if (newToken) {
           res = await fetch(`${BASE_URL}${path}`, {
             method,
@@ -199,8 +283,10 @@ export const ClinicProvider = ({ children }) => {
             body: body ? JSON.stringify(body) : null,
           });
         }
+
         if (res.status === 401) {
-          handleAuthExpiry();
+          if (mode === 'staff') handleStaffAuthExpiry();
+          if (mode === 'medication' && patientUser) handlePatientAuthExpiry();
           throw new Error('Unauthorized');
         }
       }
@@ -211,7 +297,14 @@ export const ClinicProvider = ({ children }) => {
       }
       return json;
     },
-    [staffUser, handleAuthExpiry, refreshAccessToken]
+    [
+      staffUser,
+      patientUser,
+      refreshStaffAccessToken,
+      refreshPatientAccessToken,
+      handleStaffAuthExpiry,
+      handlePatientAuthExpiry,
+    ]
   );
 
   const fetchPublicQueue = useCallback(async () => {
@@ -219,15 +312,14 @@ export const ClinicProvider = ({ children }) => {
       const res = await fetch(`${BASE_URL}/patients/public-queue`);
       const json = await res.json();
       if (json.success) setPublicQueue(json.data);
-    } catch (err) {
-      console.warn('Queue fetch:', err.message);
+    } catch {
     }
   }, []);
 
   const fetchPatients = useCallback(async () => {
     if (!staffUser?.token) return;
     try {
-      const json = await request('/patients', 'GET', null, true);
+      const json = await request('/patients', 'GET', null, 'staff');
       if (json.success) setPatients(json.data);
     } catch (err) {
       if (err.message !== 'Unauthorized') setError(err.message);
@@ -237,25 +329,30 @@ export const ClinicProvider = ({ children }) => {
   const fetchPrescriptions = useCallback(async () => {
     if (!staffUser?.token) return;
     try {
-      const json = await request('/prescriptions', 'GET', null, true);
+      const json = await request('/prescriptions', 'GET', null, 'staff');
       if (json.success) setPrescriptions(json.data);
     } catch {
     }
   }, [staffUser, request]);
 
-  const fetchMedications = useCallback(async (filters = {}) => {
-    try {
-      const params = new URLSearchParams();
-      if (filters.status && filters.status !== 'all') params.append('status', filters.status);
-      if (filters.search) params.append('search', filters.search);
-      const q = params.toString() ? `?${params.toString()}` : '';
-      const res = await fetch(`${BASE_URL}/medications${q}`);
-      const json = await res.json();
-      if (json.success) setMedications(json.data);
-    } catch (err) {
-      console.warn('Medications fetch:', err.message);
-    }
-  }, []);
+  const fetchMedications = useCallback(
+    async (filters = {}) => {
+      if (!patientUser?.token && !staffUser?.token) {
+        setMedications([]);
+        return;
+      }
+      try {
+        const params = new URLSearchParams();
+        if (filters.status && filters.status !== 'all') params.append('status', filters.status);
+        if (filters.search) params.append('search', filters.search);
+        const q = params.toString() ? `?${params.toString()}` : '';
+        const json = await request(`/medications${q}`, 'GET', null, 'medication');
+        if (json.success) setMedications(json.data);
+      } catch {
+      }
+    },
+    [patientUser, staffUser, request]
+  );
 
   const fetchStatus = useCallback(async () => {
     try {
@@ -269,11 +366,16 @@ export const ClinicProvider = ({ children }) => {
   useEffect(() => {
     fetchPublicQueue();
     fetchStatus();
-    fetchMedications();
 
     if (staffUser?.token) {
       fetchPatients();
       fetchPrescriptions();
+    }
+
+    if (patientUser?.token || staffUser?.token) {
+      fetchMedications();
+    } else {
+      setMedications([]);
     }
 
     let socket = null;
@@ -291,8 +393,7 @@ export const ClinicProvider = ({ children }) => {
           fetchPrescriptions();
         }
       });
-    } catch (e) {
-      console.warn('Socket note:', e.message);
+    } catch {
     }
 
     const interval = setInterval(() => {
@@ -304,7 +405,7 @@ export const ClinicProvider = ({ children }) => {
       clearInterval(interval);
       if (socket) socket.disconnect();
     };
-  }, [staffUser, fetchPublicQueue, fetchPatients, fetchPrescriptions, fetchMedications, fetchStatus]);
+  }, [staffUser, patientUser, fetchPublicQueue, fetchPatients, fetchPrescriptions, fetchMedications, fetchStatus]);
 
   useEffect(() => {
     const notified = new Set();
@@ -328,7 +429,7 @@ export const ClinicProvider = ({ children }) => {
 
         if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
           new Notification(`Medicine Reminder: ${med.name}`, {
-            body: `Scheduled: ${med.dosage} (${med.instructions || 'Take as advised'})`,
+            body: `Scheduled: ${med.dosage}${med.instructions ? ` (${med.instructions})` : ''}`,
             icon: '/favicon.ico',
           });
         }
@@ -342,7 +443,7 @@ export const ClinicProvider = ({ children }) => {
   const bookPatient = async (formData) => {
     setLoading(true);
     try {
-      const res = await request('/patients', 'POST', formData, false);
+      const res = await request('/patients', 'POST', formData, 'none');
       setSuccessMessage(res.message);
       await fetchPublicQueue();
       if (staffUser?.token) await fetchPatients();
@@ -357,7 +458,7 @@ export const ClinicProvider = ({ children }) => {
 
   const updatePatientStatus = async (id, status) => {
     try {
-      const res = await request(`/patients/${id}`, 'PUT', { status }, true);
+      const res = await request(`/patients/${id}`, 'PUT', { status }, 'staff');
       setSuccessMessage(res.message);
       await fetchPatients();
       await fetchPublicQueue();
@@ -371,7 +472,7 @@ export const ClinicProvider = ({ children }) => {
   const deletePatient = async (id) => {
     if (!window.confirm('Are you sure you want to delete this patient record?')) return false;
     try {
-      await request(`/patients/${id}`, 'DELETE', null, true);
+      await request(`/patients/${id}`, 'DELETE', null, 'staff');
       setSuccessMessage('Patient record successfully removed.');
       await fetchPatients();
       await fetchPublicQueue();
@@ -385,7 +486,7 @@ export const ClinicProvider = ({ children }) => {
   const callNextPatient = async () => {
     setLoading(true);
     try {
-      const res = await request('/patients/call-next', 'POST', {}, true);
+      const res = await request('/patients/call-next', 'POST', {}, 'staff');
       setSuccessMessage(res.message);
       await fetchPatients();
       await fetchPublicQueue();
@@ -401,7 +502,7 @@ export const ClinicProvider = ({ children }) => {
   const savePrescription = async (data) => {
     setLoading(true);
     try {
-      const res = await request('/prescriptions', 'POST', data, true);
+      const res = await request('/prescriptions', 'POST', data, 'staff');
       setSuccessMessage(res.message);
       await fetchPatients();
       await fetchPublicQueue();
@@ -418,27 +519,28 @@ export const ClinicProvider = ({ children }) => {
   const fetchPrescriptionHistory = async (patientId) => {
     if (!patientId || !staffUser?.token) return [];
     try {
-      const res = await request(`/prescriptions/patient/${patientId}`, 'GET', null, true);
+      const res = await request(`/prescriptions/patient/${patientId}`, 'GET', null, 'staff');
       return res.data || [];
     } catch {
       return [];
     }
   };
 
-  const loginStaff = async (pin, role) => {
+  const loginStaff = async (password, role) => {
     setLoading(true);
     try {
-      const res = await request('/auth/login', 'POST', { pin, role }, false);
+      const res = await request('/auth/login', 'POST', { password, role }, 'none');
+      if (res.csrfToken) {
+        csrfTokenRef.current = res.csrfToken;
+      }
       const user = {
         id: res.user.id,
         role: res.user.role,
         name: res.user.name,
         username: res.user.username,
         token: res.token,
-        refreshToken: res.refreshToken,
       };
       setStaffUser(user);
-      localStorage.setItem('meditrack_staff', JSON.stringify(user));
       setSuccessMessage(`Welcome back, ${user.name}!`);
       return { success: true, user };
     } catch (err) {
@@ -450,24 +552,86 @@ export const ClinicProvider = ({ children }) => {
   };
 
   const logoutStaff = async () => {
-    const refreshToken = staffUser?.refreshToken;
     setStaffUser(null);
-    localStorage.removeItem('meditrack_staff');
+    setPatients([]);
+    setPrescriptions([]);
+    if (!patientUser) {
+      setMedications([]);
+    }
     try {
+      const csrf = await ensureCsrfToken();
+      const headers = { 'Content-Type': 'application/json' };
+      if (csrf) headers['X-CSRF-Token'] = csrf;
       await fetch(`${BASE_URL}/auth/logout`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         credentials: 'include',
-        body: JSON.stringify({ refreshToken }),
       });
     } catch {
     }
     setSuccessMessage('Signed out successfully.');
   };
 
+  const registerPatientAccount = async (payload) => {
+    setLoading(true);
+    try {
+      const res = await request('/auth/patient/register', 'POST', payload, 'none');
+      if (res.csrfToken) {
+        csrfTokenRef.current = res.csrfToken;
+      }
+      const user = { ...res.patientUser, token: res.token };
+      setPatientUser(user);
+      setSuccessMessage('Medication reminder account created.');
+      return { success: true, user };
+    } catch (err) {
+      setError(err.message);
+      return { success: false, message: err.message };
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loginPatientAccount = async (payload) => {
+    setLoading(true);
+    try {
+      const res = await request('/auth/patient/login', 'POST', payload, 'none');
+      if (res.csrfToken) {
+        csrfTokenRef.current = res.csrfToken;
+      }
+      const user = { ...res.patientUser, token: res.token };
+      setPatientUser(user);
+      setSuccessMessage('Signed in to medication reminders.');
+      return { success: true, user };
+    } catch (err) {
+      setError(err.message);
+      return { success: false, message: err.message };
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const logoutPatientAccount = async () => {
+    setPatientUser(null);
+    if (!staffUser) {
+      setMedications([]);
+    }
+    try {
+      const csrf = await ensureCsrfToken();
+      const headers = { 'Content-Type': 'application/json' };
+      if (csrf) headers['X-CSRF-Token'] = csrf;
+      await fetch(`${BASE_URL}/auth/patient/logout`, {
+        method: 'POST',
+        headers,
+        credentials: 'include',
+      });
+    } catch {
+    }
+    setSuccessMessage('Signed out of medication reminders.');
+  };
+
   const addMedication = async (data) => {
     try {
-      const res = await request('/medications', 'POST', data, false);
+      const res = await request('/medications', 'POST', data, 'medication');
       setSuccessMessage('Medication schedule added successfully.');
       await fetchMedications();
       return { success: true, data: res.data };
@@ -479,7 +643,7 @@ export const ClinicProvider = ({ children }) => {
 
   const updateMedication = async (id, data) => {
     try {
-      const res = await request(`/medications/${id}`, 'PUT', data, false);
+      const res = await request(`/medications/${id}`, 'PUT', data, 'medication');
       setSuccessMessage('Medication updated successfully.');
       await fetchMedications();
       return { success: true, data: res.data };
@@ -491,7 +655,7 @@ export const ClinicProvider = ({ children }) => {
 
   const deleteMedication = async (id) => {
     try {
-      await request(`/medications/${id}`, 'DELETE', null, false);
+      await request(`/medications/${id}`, 'DELETE', null, 'medication');
       setSuccessMessage('Medication removed from reminder schedule.');
       await fetchMedications();
       return { success: true };
@@ -503,7 +667,7 @@ export const ClinicProvider = ({ children }) => {
 
   const logMedicationDose = async (id, doseInfo) => {
     try {
-      const res = await request(`/medications/${id}/dose`, 'POST', doseInfo, false);
+      const res = await request(`/medications/${id}/dose`, 'POST', doseInfo, 'medication');
       setSuccessMessage(`Dose marked as ${doseInfo.status}.`);
       await fetchMedications();
       return { success: true, data: res.data };
@@ -567,6 +731,8 @@ export const ClinicProvider = ({ children }) => {
         setSuccessMessage,
         systemStatus,
         staffUser,
+        patientUser,
+        sessionChecked,
         language,
         setLanguage,
         searchQuery,
@@ -584,6 +750,9 @@ export const ClinicProvider = ({ children }) => {
         fetchPrescriptionHistory,
         loginStaff,
         logoutStaff,
+        registerPatientAccount,
+        loginPatientAccount,
+        logoutPatientAccount,
         addMedication,
         updateMedication,
         deleteMedication,

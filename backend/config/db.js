@@ -6,6 +6,7 @@ let fallbackMode = false;
 
 const connectDB = async () => {
   const uri = process.env.MONGODB_URI;
+  const isProd = process.env.NODE_ENV === 'production';
 
   if (uri && uri.startsWith('mongodb+srv://')) {
     try {
@@ -13,12 +14,13 @@ const connectDB = async () => {
     } catch (e) {}
   }
 
-  if (!uri || uri.includes('cluster0.abcde.mongodb.net')) {
-    console.log('----------------------------------------------------------------');
-    console.log('ℹ️ [Requirement 14: In-Memory Fallback Active]');
-    console.log('   MONGODB_URI is using a placeholder string or not set.');
-    console.log('   Running in resilient in-memory database mode for demo.');
-    console.log('----------------------------------------------------------------');
+  if (!uri || uri.includes('cluster0.abcde.mongodb.net') || uri.includes('<db_password>')) {
+    if (isProd) {
+      console.error('❌ [Production Security Error] MONGODB_URI is missing or uses a placeholder. In-memory fallback is disabled in production.');
+      throw new Error('MONGODB_URI is required in production.');
+    }
+
+    console.log('ℹ️ [Development/Test Mode] MONGODB_URI not configured. Using in-memory store.');
     fallbackMode = true;
     return false;
   }
@@ -35,16 +37,21 @@ const connectDB = async () => {
     return true;
   } catch (error) {
     isConnected = false;
+    if (isProd) {
+      console.error(`❌ [Production DB Error] ${error.message}. Refusing in-memory fallback in production.`);
+      throw error;
+    }
+
     fallbackMode = true;
     console.warn(`⚠️ [MongoDB Connection Warning] ${error.message}`);
-    console.log('🚀 Activating Smart In-Memory Database Fallback for 100% demo uptime.');
+    console.log('ℹ️ Activating in-memory database store for non-production environment.');
     return false;
   }
 };
 
 mongoose.connection.on('disconnected', () => {
   isConnected = false;
-  console.warn('⚠️ MongoDB connection lost. Database state: disconnected.');
+  console.warn('⚠️ MongoDB connection lost.');
 });
 
 mongoose.connection.on('reconnected', () => {
@@ -61,7 +68,11 @@ const getDatabaseStatus = () => {
   return {
     isConnected,
     fallbackMode,
-    mode: isConnected ? 'MongoDB Atlas (Cloud Cluster)' : 'Smart In-Memory Database (Offline Fallback)',
+    mode: isConnected
+      ? 'MongoDB Atlas (Cloud Cluster)'
+      : process.env.NODE_ENV === 'production'
+      ? 'Database Unavailable'
+      : 'In-Memory Development Store',
     readyState: mongoose.connection.readyState,
   };
 };
@@ -70,4 +81,3 @@ module.exports = {
   connectDB,
   getDatabaseStatus,
 };
-

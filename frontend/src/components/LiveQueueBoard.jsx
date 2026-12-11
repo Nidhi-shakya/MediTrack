@@ -16,17 +16,19 @@ export const LiveQueueBoard = ({
   const { patients, t } = useClinic();
   const [searchTerm, setSearchTerm] = useState('');
 
+  const isPublic = viewMode === 'public';
   const activeConsultation = patients.find((p) => p.status === 'In-Consultation');
 
   const waitingPatients = patients
     .filter((p) => p.status === 'Waiting')
     .filter((p) => {
-      const term = searchTerm.toLowerCase();
+      const term = searchTerm.toLowerCase().trim();
+      if (!term) return true;
       return (
-        (p.name && p.name.toLowerCase().includes(term)) ||
         (p.tokenNumber && p.tokenNumber.toLowerCase().includes(term)) ||
-        (p.phone && p.phone.includes(term)) ||
-        (p.symptoms && p.symptoms.toLowerCase().includes(term))
+        (!isPublic && p.name && p.name.toLowerCase().includes(term)) ||
+        (!isPublic && p.phone && p.phone.includes(term)) ||
+        (!isPublic && p.symptoms && p.symptoms.toLowerCase().includes(term))
       );
     });
 
@@ -44,7 +46,8 @@ export const LiveQueueBoard = ({
                   CURRENTLY IN CONSULTATION ROOM #1
                 </span>
                 <h3 className="text-xl font-black">
-                  Token: {activeConsultation.tokenNumber} — {activeConsultation.name}
+                  Token: {activeConsultation.tokenNumber}
+                  {!isPublic && activeConsultation.name ? ` — ${activeConsultation.name}` : ''}
                 </h3>
               </div>
             </div>
@@ -54,21 +57,25 @@ export const LiveQueueBoard = ({
               </span>
             </div>
           </div>
-          <div className="mt-3 flex items-center justify-between flex-wrap gap-2 text-xs text-blue-100">
-            <span>
-              Age/Gender: {activeConsultation.age} yrs • {activeConsultation.gender}
-            </span>
-            {activeConsultation.symptoms ? (
-              <span>Symptoms: {activeConsultation.symptoms}</span>
-            ) : (
-              <span className="italic text-teal-200">Patient in Active Consultation</span>
-            )}
-            {activeConsultation.temperature && (
-              <span className="font-bold bg-white text-blue-900 px-2 py-0.5 rounded">
-                Temp: {activeConsultation.temperature}°F
+          {!isPublic ? (
+            <div className="mt-3 flex items-center justify-between flex-wrap gap-2 text-xs text-blue-100">
+              <span>
+                Age/Gender: {activeConsultation.age} yrs • {activeConsultation.gender}
               </span>
-            )}
-          </div>
+              {activeConsultation.symptoms && (
+                <span>Symptoms: {activeConsultation.symptoms}</span>
+              )}
+              {activeConsultation.temperature && (
+                <span className="font-bold bg-white text-blue-900 px-2 py-0.5 rounded">
+                  Temp: {activeConsultation.temperature}°F
+                </span>
+              )}
+            </div>
+          ) : (
+            <div className="mt-3 text-xs text-blue-100">
+              Please proceed to Consultation Room #1 when your token number is called.
+            </div>
+          )}
         </div>
       )}
 
@@ -81,7 +88,7 @@ export const LiveQueueBoard = ({
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Search by token, name, phone..."
+            placeholder={isPublic ? 'Search by token number (e.g. T-101)...' : 'Search by token, name, phone...'}
             className="w-full pl-9 pr-4 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-200 focus:border-teal-500"
           />
         </div>

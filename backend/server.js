@@ -2,6 +2,7 @@ const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
 const cors = require('cors');
+const helmet = require('helmet');
 const dotenv = require('dotenv');
 const path = require('path');
 const fs = require('fs');
@@ -16,36 +17,48 @@ const patientRoutes = require('./routes/patientRoutes');
 const prescriptionRoutes = require('./routes/prescriptionRoutes');
 const medicationRoutes = require('./routes/medicationRoutes');
 const { apiRateLimiter } = require('./middleware/rateLimiter');
+const { sanitizeRequest } = require('./middleware/sanitize');
+const { isOriginAllowed, getAllowedOrigins } = require('./middleware/csrf');
 const errorHandler = require('./middleware/errorHandler');
 
 const app = express();
 app.set('trust proxy', 1);
+app.disable('x-powered-by');
 
 const server = http.createServer(app);
 const PORT = process.env.PORT || 5000;
 
-const extraClientOrigins = (process.env.CLIENT_URL || '')
-  .split(',')
-  .map((item) => item.trim())
-  .filter(Boolean);
+if (process.env.NODE_ENV === 'production' && process.env.ENFORCE_HTTPS === 'true') {
+  app.use((req, res, next) => {
+    const proto = req.headers['x-forwarded-proto'];
+    if (proto && proto !== 'https') {
+      return res.redirect(301, `https://${req.headers.host}${req.originalUrl}`);
+    }
+    next();
+  });
+}
 
-const allowedOrigins = [
-  'http://localhost:3000',
-  'http://localhost:5173',
-  'http://localhost:5000',
-  'http://127.0.0.1:3000',
-  'http://127.0.0.1:5173',
-  'http://127.0.0.1:5000',
-  ...extraClientOrigins,
-  process.env.RENDER_EXTERNAL_URL,
-].filter(Boolean);
+const allowedOriginList = getAllowedOrigins();
 
-const isOriginAllowed = (origin) => {
-  if (!origin) return true;
-  if (allowedOrigins.includes(origin)) return true;
-  if (origin.endsWith('.onrender.com') || origin.endsWith('.vercel.app')) return true;
-  return false;
-};
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+        fontSrc: ["'self'", 'https://fonts.gstatic.com'],
+        imgSrc: ["'self'", 'data:'],
+        connectSrc: ["'self'", ...allowedOriginList, 'ws:', 'wss:'],
+        objectSrc: ["'none'"],
+        frameAncestors: ["'none'"],
+        upgradeInsecureRequests: process.env.ENFORCE_HTTPS === 'true' ? [] : null,
+      },
+    },
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+    hsts: process.env.NODE_ENV === 'production' ? { maxAge: 31536000, includeSubDomains: true } : false,
+  })
+);
 
 const corsOptions = {
   origin: function (origin, callback) {
@@ -57,11 +70,13 @@ const corsOptions = {
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Token'],
 };
 
 app.use(cors(corsOptions));
-app.use(express.json());
+app.use(express.json({ limit: '16kb' }));
+app.use(express.urlencoded({ extended: false, limit: '16kb' }));
+app.use(sanitizeRequest);
 app.use('/api', apiRateLimiter);
 
 const io = new Server(server, {
@@ -85,14 +100,23 @@ io.on('connection', (socket) => {
   socket.on('disconnect', () => {});
 });
 
-connectDB().then(() => storage.seedDatabase());
+if (process.env.NODE_ENV !== 'test') {
+  connectDB()
+    .then(() => storage.seedDatabase())
+    .catch((err) => {
+      console.error('Database startup failure:', err.message);
+      if (process.env.NODE_ENV === 'production') {
+        process.exit(1);
+      }
+    });
+}
 
 app.get('/api/status', (req, res) => {
   const dbStatus = getDatabaseStatus();
   res.status(200).json({
     status: 'online',
-    service: 'MediTrack Smart Outpatient Queue & Digital Prescription API',
-    version: '2.6.0-ca4',
+    service: 'MediTrack Outpatient Queue & Digital Prescription API',
+    version: '3.0.0-hardened',
     serverTime: new Date().toISOString(),
     database: {
       connected: dbStatus.isConnected,
@@ -100,11 +124,13 @@ app.get('/api/status', (req, res) => {
       description: dbStatus.mode,
     },
     security: {
-      authentication: 'JWT Access + Refresh Tokens (HMAC-SHA256)',
-      passwordHashing: 'Bcrypt (10 salt rounds)',
-      rateLimiting: 'Active (Login + Refresh + Global API)',
-      privacyMasking: 'Active on /api/patients/public-queue',
-      roleAuthorization: 'RBAC (reception / doctor)',
+      headers: 'Helmet.js + CSP + HSTS (Active)',
+      authentication: 'JWT Access (15m) + HttpOnly Rotating Refresh Cookies (7d)',
+      passwordHashing: 'Bcrypt (12 salt rounds) + Strong Password Policy',
+      csrfProtection: 'Double-Submit CSRF Token + Strict Origin Check',
+      rateLimiting: 'Active (Login Lockout + Refresh + Booking + Global API)',
+      privacyMasking: 'Token-Only Public Queue + Sanitized Socket Events',
+      roleAuthorization: 'RBAC (reception / doctor / patient ownership)',
     },
   });
 });
@@ -113,19 +139,22 @@ app.get('/api', (req, res) => {
   res.status(200).json({
     service: 'MediTrack REST API',
     documentation: {
+      csrfToken: 'GET /api/auth/csrf-token',
       publicQueue: 'GET /api/patients/public-queue',
       bookAppointment: 'POST /api/patients',
       staffLogin: 'POST /api/auth/login',
-      refreshToken: 'POST /api/auth/refresh',
-      staffLogout: 'POST /api/auth/logout',
+      refreshToken: 'POST /api/auth/refresh (HttpOnly Cookie + X-CSRF-Token)',
+      staffLogout: 'POST /api/auth/logout (HttpOnly Cookie + X-CSRF-Token)',
       changePassword: 'POST /api/auth/change-password (Staff JWT required)',
+      auditLogs: 'GET /api/auth/audit-logs (Staff JWT required)',
+      patientAuth: 'POST /api/auth/patient/register, /login, /refresh, /logout',
       privatePatients: 'GET /api/patients (Staff JWT required)',
       updateStatus: 'PUT /api/patients/:id (Staff JWT required)',
       deletePatient: 'DELETE /api/patients/:id (Reception JWT required)',
       issuePrescription: 'POST /api/prescriptions (Doctor JWT required)',
       listPrescriptions: 'GET /api/prescriptions (Staff JWT required)',
-      medications: 'GET, POST /api/medications (Medicine Reminder)',
-      medicationDose: 'POST /api/medications/:id/dose (Mark Taken/Skipped)',
+      medications: 'GET, POST, PUT, DELETE /api/medications (Authenticated Owner JWT)',
+      medicationDose: 'POST /api/medications/:id/dose (Authenticated Owner JWT)',
     },
   });
 });
@@ -152,12 +181,9 @@ app.use(errorHandler);
 if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`================================================================`);
-    console.log(`🏥 MediTrack Clinic Secure API Server Running on port: ${PORT}`);
-    console.log(`🌐 Server Local URL:   http://localhost:${PORT}`);
-    console.log(`🌐 Server Loopback:    http://127.0.0.1:${PORT}`);
-    console.log(`🔒 Authentication:     JWT + Refresh Tokens + Bcrypt + Rate Limiter`);
-    console.log(`🛡️ Patient Privacy:    Masked public queue enabled`);
-    console.log(`⚡ Real-Time Engine:   Socket.IO Active`);
+    console.log(`🏥 MediTrack Clinic Hardened API Server Running on port: ${PORT}`);
+    console.log(`🔒 Security: Helmet + Strict CORS + HttpOnly Refresh + CSRF + RBAC`);
+    console.log(`🛡️ Privacy:  Token-Only Public Queue + Sanitized Socket Events`);
     console.log(`================================================================`);
   });
 }
