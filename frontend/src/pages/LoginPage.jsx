@@ -15,7 +15,7 @@ export const LoginPage = () => {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [password, setPassword] = useState('');
+  const [password, setPassword] = useState('1234');
   const [role, setRole] = useState('reception');
   const [passwordError, setPasswordError] = useState('');
 
@@ -24,8 +24,8 @@ export const LoginPage = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    if (!password || password.trim().length < 8) {
-      setPasswordError('Please enter your staff password (minimum 8 characters).');
+    if (!password || !password.trim()) {
+      setPasswordError('Please enter your staff PIN or password.');
       return;
     }
 
@@ -114,7 +114,7 @@ export const LoginPage = () => {
                   setPassword(e.target.value);
                   if (passwordError) setPasswordError('');
                 }}
-                placeholder="Enter authorized staff password"
+                placeholder="Enter staff PIN or password (default: 1234)"
                 className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-200 focus:border-teal-500"
               />
             </div>
@@ -137,7 +137,7 @@ export const LoginPage = () => {
         </form>
 
         <div className="text-center pt-2 border-t border-slate-100 text-[11px] text-slate-400">
-          Protected by Bcrypt, HttpOnly Refresh Sessions & Rate Limiting
+          Default demo PIN: 1234 &bull; Protected by Bcrypt, JWT &amp; Rate Limiting
         </div>
       </div>
     </div>

@@ -59,7 +59,7 @@ describe('MediTrack Comprehensive Security Audit Test Suite', () => {
       expect(staff.passwordHash).toMatch(/^\$2[aby]\$12\$/);
     });
 
-    test('should reject weak passwords on change-password and accept strong passwords', async () => {
+    test('should reject short PINs under 4 chars on change-password and accept valid PIN or password', async () => {
       const loginRes = await request(app)
         .post('/api/auth/login')
         .send({ role: 'reception', password: process.env.RECEPTION_PASSWORD });
@@ -67,16 +67,29 @@ describe('MediTrack Comprehensive Security Audit Test Suite', () => {
       const weakRes = await request(app)
         .post('/api/auth/change-password')
         .set('Authorization', `Bearer ${loginRes.body.token}`)
-        .send({ currentPassword: process.env.RECEPTION_PASSWORD, newPassword: '1234' });
+        .send({ currentPassword: process.env.RECEPTION_PASSWORD, newPassword: '12' });
 
       expect(weakRes.status).toBe(400);
       expect(weakRes.body.code).toBe('WEAK_PASSWORD');
 
-      const strongRes = await request(app)
+      const pinRes = await request(app)
         .post('/api/auth/change-password')
         .set('Authorization', `Bearer ${loginRes.body.token}`)
+        .send({ currentPassword: process.env.RECEPTION_PASSWORD, newPassword: '1234' });
+
+      expect(pinRes.status).toBe(200);
+
+      const reloginRes = await request(app)
+        .post('/api/auth/login')
+        .send({ role: 'reception', password: '1234' });
+
+      expect(reloginRes.status).toBe(200);
+
+      const strongRes = await request(app)
+        .post('/api/auth/change-password')
+        .set('Authorization', `Bearer ${reloginRes.body.token}`)
         .send({
-          currentPassword: process.env.RECEPTION_PASSWORD,
+          currentPassword: '1234',
           newPassword: 'NewRec@2026!Updated',
         });
 

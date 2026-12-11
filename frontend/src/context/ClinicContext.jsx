@@ -57,7 +57,7 @@ const translations = {
     clinicalNotes: 'Special Advice / Doctor Notes',
     saveAndPrint: 'Save & Print Digital Prescription',
     staffLoginTitle: 'Clinic Staff Authentication',
-    enterPin: 'Enter Staff Password',
+    enterPin: 'Enter Staff PIN / Password',
     selectRole: 'Select Staff Role',
     receptionRole: 'Receptionist / Front Desk',
     doctorRole: 'Consulting Physician / Doctor',

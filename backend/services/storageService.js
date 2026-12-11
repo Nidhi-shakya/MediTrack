@@ -13,8 +13,8 @@ const LOCK_DURATION_MS = 15 * 60 * 1000;
 
 const buildInitialStaff = () => {
   const list = [];
-  const recCred = process.env.RECEPTION_PASSWORD || process.env.RECEPTION_PIN;
-  const docCred = process.env.DOCTOR_PASSWORD || process.env.DOCTOR_PIN;
+  const recCred = process.env.RECEPTION_PASSWORD || process.env.RECEPTION_PIN || '1234';
+  const docCred = process.env.DOCTOR_PASSWORD || process.env.DOCTOR_PIN || '1234';
 
   if (recCred) {
     list.push({
@@ -923,13 +923,13 @@ module.exports = {
           username: 'reception',
           name: 'Front Desk Receptionist (Counter 1)',
           role: 'reception',
-          cred: process.env.RECEPTION_PASSWORD || process.env.RECEPTION_PIN,
+          cred: process.env.RECEPTION_PASSWORD || process.env.RECEPTION_PIN || '1234',
         },
         {
           username: 'doctor',
           name: 'Dr. A. Verma (MBBS, MD - General Medicine)',
           role: 'doctor',
-          cred: process.env.DOCTOR_PASSWORD || process.env.DOCTOR_PIN,
+          cred: process.env.DOCTOR_PASSWORD || process.env.DOCTOR_PIN || '1234',
         },
       ];
 

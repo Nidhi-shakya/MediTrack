@@ -319,11 +319,10 @@ const changePassword = async (req, res, next) => {
       });
     }
 
-    if (!isStrongPassword(newPassword)) {
+    if (typeof newPassword !== 'string' || newPassword.trim().length < 4 || newPassword.trim().length > 72) {
       return res.status(400).json({
         success: false,
-        message:
-          'New password must be at least 8 characters and include uppercase, lowercase, number, and special character.',
+        message: 'New PIN or password must be between 4 and 72 characters.',
         code: 'WEAK_PASSWORD',
       });
     }
