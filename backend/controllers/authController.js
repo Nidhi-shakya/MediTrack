@@ -21,13 +21,10 @@ const {
 const REFRESH_COOKIE_NAME = 'meditrack_refresh_token';
 const PATIENT_REFRESH_COOKIE_NAME = 'meditrack_patient_refresh_token';
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
-
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_REGEX = /^[6-9]\d{9}$/;
 
-const hashToken = (token) => {
-  return crypto.createHash('sha256').update(String(token)).digest('hex');
-};
+const hashToken = (token) => crypto.createHash('sha256').update(String(token)).digest('hex');
 
 const setAuthCookie = (res, name, token, path, req) => {
   const isSecure = isSecureCookieEnv(req);
@@ -50,7 +47,7 @@ const clearAuthCookie = (res, name, path, req) => {
   });
 };
 
-const buildUserPayload = (staff) => ({
+const buildStaffPayload = (staff) => ({
   id: String(staff._id),
   username: staff.username,
   role: staff.role,
@@ -64,14 +61,186 @@ const buildPatientPayload = (user) => ({
   role: 'patient',
 });
 
+const SESSION_CONFIG = {
+  staff: {
+    subjectType: 'staff',
+    cookieName: REFRESH_COOKIE_NAME,
+    cookiePath: '/api/auth',
+    userKey: 'user',
+    targetType: 'staff',
+    buildPayload: buildStaffPayload,
+    signAccess: signAccessToken,
+    saveToken: storage.saveRefreshToken,
+    hasToken: storage.hasRefreshToken,
+    rotateToken: storage.rotateRefreshToken,
+    revokeToken: storage.revokeRefreshToken,
+    findById: storage.findStaffById,
+    refreshEvent: 'STAFF_TOKEN_REFRESHED',
+    logoutEvent: 'STAFF_LOGOUT',
+  },
+  patient: {
+    subjectType: 'patient',
+    cookieName: PATIENT_REFRESH_COOKIE_NAME,
+    cookiePath: '/api/auth/patient',
+    userKey: 'patientUser',
+    targetType: 'patientUser',
+    buildPayload: buildPatientPayload,
+    signAccess: signPatientToken,
+    saveToken: storage.savePatientRefreshToken,
+    hasToken: storage.hasPatientRefreshToken,
+    rotateToken: storage.rotatePatientRefreshToken,
+    revokeToken: storage.revokePatientRefreshToken,
+    findById: storage.findPatientUserById,
+    refreshEvent: 'PATIENT_TOKEN_REFRESHED',
+    logoutEvent: 'PATIENT_LOGOUT',
+  },
+};
+
+const issueSession = async (cfg, account, req, res, extra = {}) => {
+  const payload = cfg.buildPayload(account);
+  const token = cfg.signAccess(payload);
+  const refreshToken = signRefreshToken({ ...payload, subjectType: cfg.subjectType });
+  const expiresAt = new Date(Date.now() + SEVEN_DAYS_MS);
+  const csrfToken = generateCsrfToken();
+
+  if (extra.oldTokenHash) {
+    await cfg.rotateToken(account._id, extra.oldTokenHash, hashToken(refreshToken), expiresAt);
+  } else {
+    await cfg.saveToken(account._id, hashToken(refreshToken), expiresAt);
+  }
+
+  setAuthCookie(res, cfg.cookieName, refreshToken, cfg.cookiePath, req);
+  setCsrfCookie(res, csrfToken, req);
+
+  return { payload, token, csrfToken };
+};
+
+const handleSessionRefresh = (kind) => async (req, res, next) => {
+  const cfg = SESSION_CONFIG[kind];
+  const ip = getClientIp(req);
+  try {
+    const incomingToken = parseCookies(req)[cfg.cookieName];
+    if (!incomingToken) {
+      return res.status(401).json({
+        success: false,
+        message: kind === 'staff' ? 'Refresh session missing. Please sign in again.' : 'Patient refresh session missing.',
+        code: 'REFRESH_TOKEN_MISSING',
+      });
+    }
+
+    let decoded;
+    try {
+      decoded = verifyRefreshToken(incomingToken, cfg.subjectType);
+    } catch {
+      clearAuthCookie(res, cfg.cookieName, cfg.cookiePath, req);
+      return res.status(401).json({
+        success: false,
+        message:
+          kind === 'staff'
+            ? 'Invalid or expired refresh session. Please sign in again.'
+            : 'Invalid or expired patient refresh session.',
+        code: 'INVALID_REFRESH_TOKEN',
+      });
+    }
+
+    const oldHash = hashToken(incomingToken);
+    const isValidStored = await cfg.hasToken(decoded.id, oldHash);
+    if (!isValidStored) {
+      await cfg.revokeToken(decoded.id);
+      clearAuthCookie(res, cfg.cookieName, cfg.cookiePath, req);
+      if (kind === 'staff') {
+        await recordAudit({
+          event: 'REFRESH_TOKEN_REUSE_DETECTED',
+          actorId: String(decoded.id),
+          actorRole: decoded.role || 'unknown',
+          targetType: cfg.targetType,
+          targetId: String(decoded.id),
+          ip,
+          outcome: 'DENIED',
+        });
+      }
+      return res.status(401).json({
+        success: false,
+        message:
+          kind === 'staff'
+            ? 'Refresh token has been revoked or rotated. Please sign in again.'
+            : 'Patient refresh token revoked or rotated.',
+        code: 'REVOKED_REFRESH_TOKEN',
+      });
+    }
+
+    const account = await cfg.findById(decoded.id);
+    if (!account) {
+      clearAuthCookie(res, cfg.cookieName, cfg.cookiePath, req);
+      return res.status(401).json({
+        success: false,
+        message: kind === 'staff' ? 'Staff account no longer active.' : 'Patient account not found.',
+        code: kind === 'staff' ? 'STAFF_NOT_FOUND' : 'ACCOUNT_NOT_FOUND',
+      });
+    }
+
+    const { payload, token, csrfToken } = await issueSession(cfg, account, req, res, { oldTokenHash: oldHash });
+
+    await recordAudit({
+      event: cfg.refreshEvent,
+      actorId: payload.id,
+      actorRole: payload.role,
+      targetType: cfg.targetType,
+      targetId: payload.id,
+      ip,
+      outcome: 'SUCCESS',
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: 'Session refreshed successfully.',
+      token,
+      csrfToken,
+      expiresIn: JWT_ACCESS_EXPIRES_IN,
+      [cfg.userKey]: payload,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const handleSessionLogout = (kind) => async (req, res, next) => {
+  const cfg = SESSION_CONFIG[kind];
+  const ip = getClientIp(req);
+  try {
+    const incomingToken = parseCookies(req)[cfg.cookieName];
+    if (incomingToken) {
+      try {
+        const decoded = verifyRefreshToken(incomingToken, cfg.subjectType);
+        await cfg.revokeToken(decoded.id, hashToken(incomingToken));
+        await recordAudit({
+          event: cfg.logoutEvent,
+          actorId: String(decoded.id),
+          actorRole: decoded.role || cfg.subjectType,
+          targetType: cfg.targetType,
+          targetId: String(decoded.id),
+          ip,
+          outcome: 'SUCCESS',
+        });
+      } catch {
+      }
+    }
+
+    clearAuthCookie(res, cfg.cookieName, cfg.cookiePath, req);
+    return res.status(200).json({
+      success: true,
+      message: kind === 'staff' ? 'Signed out successfully.' : 'Signed out of medication reminders.',
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 const getCsrfToken = (req, res) => {
   const cookies = parseCookies(req);
   const csrfToken = cookies[CSRF_COOKIE_NAME] || generateCsrfToken();
   setCsrfCookie(res, csrfToken, req);
-  return res.status(200).json({
-    success: true,
-    csrfToken,
-  });
+  return res.status(200).json({ success: true, csrfToken });
 };
 
 const login = async (req, res, next) => {
@@ -90,9 +259,7 @@ const login = async (req, res, next) => {
 
     const identifier = username || role || 'reception';
     let staff = await storage.findStaffByUsername(identifier);
-    if (!staff) {
-      staff = await storage.findStaffByRole(identifier);
-    }
+    if (!staff) staff = await storage.findStaffByRole(identifier);
 
     if (!staff) {
       await recordAudit({
@@ -149,16 +316,7 @@ const login = async (req, res, next) => {
     }
 
     await storage.resetStaffFailedLogins(staff._id);
-
-    const payload = buildUserPayload(staff);
-    const token = signAccessToken(payload);
-    const refreshToken = signRefreshToken({ ...payload, subjectType: 'staff' });
-    const expiresAt = new Date(Date.now() + SEVEN_DAYS_MS);
-    const csrfToken = generateCsrfToken();
-
-    await storage.saveRefreshToken(staff._id, hashToken(refreshToken), expiresAt);
-    setAuthCookie(res, REFRESH_COOKIE_NAME, refreshToken, '/api/auth', req);
-    setCsrfCookie(res, csrfToken, req);
+    const { payload, token, csrfToken } = await issueSession(SESSION_CONFIG.staff, staff, req, res);
 
     await recordAudit({
       event: 'STAFF_LOGIN_SUCCESS',
@@ -177,130 +335,6 @@ const login = async (req, res, next) => {
       csrfToken,
       expiresIn: JWT_ACCESS_EXPIRES_IN,
       user: payload,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
-
-const refresh = async (req, res, next) => {
-  const ip = getClientIp(req);
-  try {
-    const cookies = parseCookies(req);
-    const incomingToken = cookies[REFRESH_COOKIE_NAME];
-
-    if (!incomingToken) {
-      return res.status(401).json({
-        success: false,
-        message: 'Refresh session missing. Please sign in again.',
-        code: 'REFRESH_TOKEN_MISSING',
-      });
-    }
-
-    let decoded;
-    try {
-      decoded = verifyRefreshToken(incomingToken, 'staff');
-    } catch (err) {
-      clearAuthCookie(res, REFRESH_COOKIE_NAME, '/api/auth', req);
-      return res.status(401).json({
-        success: false,
-        message: 'Invalid or expired refresh session. Please sign in again.',
-        code: 'INVALID_REFRESH_TOKEN',
-      });
-    }
-
-    const oldHash = hashToken(incomingToken);
-    const isValidStored = await storage.hasRefreshToken(decoded.id, oldHash);
-
-    if (!isValidStored) {
-      await storage.revokeRefreshToken(decoded.id);
-      clearAuthCookie(res, REFRESH_COOKIE_NAME, '/api/auth', req);
-      await recordAudit({
-        event: 'REFRESH_TOKEN_REUSE_DETECTED',
-        actorId: String(decoded.id),
-        actorRole: decoded.role || 'unknown',
-        targetType: 'staff',
-        targetId: String(decoded.id),
-        ip,
-        outcome: 'DENIED',
-      });
-      return res.status(401).json({
-        success: false,
-        message: 'Refresh token has been revoked or rotated. Please sign in again.',
-        code: 'REVOKED_REFRESH_TOKEN',
-      });
-    }
-
-    const staff = await storage.findStaffById(decoded.id);
-    if (!staff) {
-      clearAuthCookie(res, REFRESH_COOKIE_NAME, '/api/auth', req);
-      return res.status(401).json({
-        success: false,
-        message: 'Staff account no longer active.',
-        code: 'STAFF_NOT_FOUND',
-      });
-    }
-
-    const payload = buildUserPayload(staff);
-    const newAccessToken = signAccessToken(payload);
-    const newRefreshToken = signRefreshToken({ ...payload, subjectType: 'staff' });
-    const newExpiresAt = new Date(Date.now() + SEVEN_DAYS_MS);
-    const newCsrfToken = generateCsrfToken();
-
-    await storage.rotateRefreshToken(staff._id, oldHash, hashToken(newRefreshToken), newExpiresAt);
-    setAuthCookie(res, REFRESH_COOKIE_NAME, newRefreshToken, '/api/auth', req);
-    setCsrfCookie(res, newCsrfToken, req);
-
-    await recordAudit({
-      event: 'STAFF_TOKEN_REFRESHED',
-      actorId: payload.id,
-      actorRole: payload.role,
-      targetType: 'staff',
-      targetId: payload.id,
-      ip,
-      outcome: 'SUCCESS',
-    });
-
-    return res.status(200).json({
-      success: true,
-      message: 'Session refreshed successfully.',
-      token: newAccessToken,
-      csrfToken: newCsrfToken,
-      expiresIn: JWT_ACCESS_EXPIRES_IN,
-      user: payload,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
-
-const logout = async (req, res, next) => {
-  const ip = getClientIp(req);
-  try {
-    const cookies = parseCookies(req);
-    const incomingToken = cookies[REFRESH_COOKIE_NAME];
-
-    if (incomingToken) {
-      try {
-        const decoded = verifyRefreshToken(incomingToken, 'staff');
-        await storage.revokeRefreshToken(decoded.id, hashToken(incomingToken));
-        await recordAudit({
-          event: 'STAFF_LOGOUT',
-          actorId: String(decoded.id),
-          actorRole: decoded.role || 'staff',
-          targetType: 'staff',
-          targetId: String(decoded.id),
-          ip,
-          outcome: 'SUCCESS',
-        });
-      } catch (e) {
-      }
-    }
-
-    clearAuthCookie(res, REFRESH_COOKIE_NAME, '/api/auth', req);
-    return res.status(200).json({
-      success: true,
-      message: 'Signed out successfully.',
     });
   } catch (error) {
     next(error);
@@ -407,21 +441,8 @@ const patientRegister = async (req, res, next) => {
       });
     }
 
-    const created = await storage.createPatientUser({
-      name: name.trim(),
-      identifier: cleanId,
-      password,
-    });
-
-    const payload = buildPatientPayload(created);
-    const token = signPatientToken(payload);
-    const refreshToken = signRefreshToken({ ...payload, subjectType: 'patient' });
-    const expiresAt = new Date(Date.now() + SEVEN_DAYS_MS);
-    const csrfToken = generateCsrfToken();
-
-    await storage.savePatientRefreshToken(created._id, hashToken(refreshToken), expiresAt);
-    setAuthCookie(res, PATIENT_REFRESH_COOKIE_NAME, refreshToken, '/api/auth/patient', req);
-    setCsrfCookie(res, csrfToken, req);
+    const created = await storage.createPatientUser({ name: name.trim(), identifier: cleanId, password });
+    const { payload, token, csrfToken } = await issueSession(SESSION_CONFIG.patient, created, req, res);
 
     await recordAudit({
       event: 'PATIENT_USER_REGISTERED',
@@ -507,16 +528,7 @@ const patientLogin = async (req, res, next) => {
     }
 
     await storage.resetPatientFailedLogins(user._id);
-
-    const payload = buildPatientPayload(user);
-    const token = signPatientToken(payload);
-    const refreshToken = signRefreshToken({ ...payload, subjectType: 'patient' });
-    const expiresAt = new Date(Date.now() + SEVEN_DAYS_MS);
-    const csrfToken = generateCsrfToken();
-
-    await storage.savePatientRefreshToken(user._id, hashToken(refreshToken), expiresAt);
-    setAuthCookie(res, PATIENT_REFRESH_COOKIE_NAME, refreshToken, '/api/auth/patient', req);
-    setCsrfCookie(res, csrfToken, req);
+    const { payload, token, csrfToken } = await issueSession(SESSION_CONFIG.patient, user, req, res);
 
     await recordAudit({
       event: 'PATIENT_LOGIN_SUCCESS',
@@ -541,134 +553,12 @@ const patientLogin = async (req, res, next) => {
   }
 };
 
-const patientRefresh = async (req, res, next) => {
-  const ip = getClientIp(req);
-  try {
-    const cookies = parseCookies(req);
-    const incomingToken = cookies[PATIENT_REFRESH_COOKIE_NAME];
-
-    if (!incomingToken) {
-      return res.status(401).json({
-        success: false,
-        message: 'Patient refresh session missing.',
-        code: 'REFRESH_TOKEN_MISSING',
-      });
-    }
-
-    let decoded;
-    try {
-      decoded = verifyRefreshToken(incomingToken, 'patient');
-    } catch (err) {
-      clearAuthCookie(res, PATIENT_REFRESH_COOKIE_NAME, '/api/auth/patient', req);
-      return res.status(401).json({
-        success: false,
-        message: 'Invalid or expired patient refresh session.',
-        code: 'INVALID_REFRESH_TOKEN',
-      });
-    }
-
-    const oldHash = hashToken(incomingToken);
-    const isValidStored = await storage.hasPatientRefreshToken(decoded.id, oldHash);
-    if (!isValidStored) {
-      await storage.revokePatientRefreshToken(decoded.id);
-      clearAuthCookie(res, PATIENT_REFRESH_COOKIE_NAME, '/api/auth/patient', req);
-      return res.status(401).json({
-        success: false,
-        message: 'Patient refresh token revoked or rotated.',
-        code: 'REVOKED_REFRESH_TOKEN',
-      });
-    }
-
-    const user = await storage.findPatientUserById(decoded.id);
-    if (!user) {
-      clearAuthCookie(res, PATIENT_REFRESH_COOKIE_NAME, '/api/auth/patient', req);
-      return res.status(401).json({
-        success: false,
-        message: 'Patient account not found.',
-        code: 'ACCOUNT_NOT_FOUND',
-      });
-    }
-
-    const payload = buildPatientPayload(user);
-    const newAccessToken = signPatientToken(payload);
-    const newRefreshToken = signRefreshToken({ ...payload, subjectType: 'patient' });
-    const newExpiresAt = new Date(Date.now() + SEVEN_DAYS_MS);
-    const newCsrfToken = generateCsrfToken();
-
-    await storage.rotatePatientRefreshToken(user._id, oldHash, hashToken(newRefreshToken), newExpiresAt);
-    setAuthCookie(res, PATIENT_REFRESH_COOKIE_NAME, newRefreshToken, '/api/auth/patient', req);
-    setCsrfCookie(res, newCsrfToken, req);
-
-    await recordAudit({
-      event: 'PATIENT_TOKEN_REFRESHED',
-      actorId: payload.id,
-      actorRole: 'patient',
-      targetType: 'patientUser',
-      targetId: payload.id,
-      ip,
-      outcome: 'SUCCESS',
-    });
-
-    return res.status(200).json({
-      success: true,
-      token: newAccessToken,
-      csrfToken: newCsrfToken,
-      expiresIn: JWT_ACCESS_EXPIRES_IN,
-      patientUser: payload,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
-
-const patientLogout = async (req, res, next) => {
-  const ip = getClientIp(req);
-  try {
-    const cookies = parseCookies(req);
-    const incomingToken = cookies[PATIENT_REFRESH_COOKIE_NAME];
-
-    if (incomingToken) {
-      try {
-        const decoded = verifyRefreshToken(incomingToken, 'patient');
-        await storage.revokePatientRefreshToken(decoded.id, hashToken(incomingToken));
-        await recordAudit({
-          event: 'PATIENT_LOGOUT',
-          actorId: String(decoded.id),
-          actorRole: 'patient',
-          targetType: 'patientUser',
-          targetId: String(decoded.id),
-          ip,
-          outcome: 'SUCCESS',
-        });
-      } catch (e) {
-      }
-    }
-
-    clearAuthCookie(res, PATIENT_REFRESH_COOKIE_NAME, '/api/auth/patient', req);
-    return res.status(200).json({
-      success: true,
-      message: 'Signed out of medication reminders.',
-    });
-  } catch (error) {
-    next(error);
-  }
-};
-
-const getMe = async (req, res) => {
-  return res.status(200).json({
-    success: true,
-    user: req.user,
-  });
-};
+const getMe = async (req, res) => res.status(200).json({ success: true, user: req.user });
 
 const getAuditLogs = async (req, res, next) => {
   try {
     const logs = await getRecentAuditLogs(req.query.limit);
-    return res.status(200).json({
-      success: true,
-      count: logs.length,
-      data: logs,
-    });
+    return res.status(200).json({ success: true, count: logs.length, data: logs });
   } catch (error) {
     next(error);
   }
@@ -677,13 +567,13 @@ const getAuditLogs = async (req, res, next) => {
 module.exports = {
   getCsrfToken,
   login,
-  refresh,
-  logout,
+  refresh: handleSessionRefresh('staff'),
+  logout: handleSessionLogout('staff'),
   changePassword,
   patientRegister,
   patientLogin,
-  patientRefresh,
-  patientLogout,
+  patientRefresh: handleSessionRefresh('patient'),
+  patientLogout: handleSessionLogout('patient'),
   getMe,
   getAuditLogs,
 };

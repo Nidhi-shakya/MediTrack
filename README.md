@@ -74,7 +74,7 @@ flowchart TD
 ### 1. Authentication & Session Layer
 - **Short-Lived Access + HttpOnly Refresh Cookies:** Access tokens expire in `15m` (`JWT_ACCESS_EXPIRES_IN`) and live only in React memory (never `localStorage`). Refresh tokens (`7d`, `JWT_REFRESH_EXPIRES_IN`) are stored exclusively in `HttpOnly`, `SameSite`, `Secure` (in production) cookies and hashed with SHA-256 in the database.
 - **Token Type & Rotation:** Access tokens enforce `type: 'access'` (staff) or `type: 'patient'` (medication reminders). Refresh tokens rotate on every `/refresh` call, and reuse of a rotated token revokes active sessions.
-- **Bcrypt & Strong Password Policy:** Staff and patient passwords are hashed with `bcryptjs` (12 salt rounds) and require at least 8 characters including uppercase, lowercase, digit, and symbol.
+- **Bcrypt & Credential Policy:** Staff credentials (`4–72` chars, default demo PIN `1234` synced cleanly from `.env`) and private patient reminder passwords (`8+` chars with upper/lowercase, digit, and symbol) are hashed with `bcryptjs` (12 salt rounds).
 - **Brute-Force Protection:** Failed login rate limiting (`10` failed attempts / 15 min per IP) combined with per-account lockout (`5` consecutive failures -> 15 min lock).
 - **Double-Submit CSRF Protection:** Cookie-authenticated endpoints (`/refresh`, `/logout`) validate `X-CSRF-Token` against `meditrack_csrf_token` using constant-time comparison alongside explicit `Origin` validation.
 
@@ -120,7 +120,7 @@ Tests verify:
 
 ## ⚙️ Environment Variables (`backend/.env.example`)
 
-Copy [backend/.env.example](file:///c:/Users/nidhi/OneDrive/Desktop/MediTrack/backend/.env.example) to `backend/.env` and replace all placeholder values before running locally. Never commit `.env` files to Git.
+Copy [backend/.env.example](backend/.env.example) to `backend/.env` and replace all placeholder values before running locally. Never commit `.env` files to Git.
 
 ```env
 PORT=5000
@@ -160,7 +160,7 @@ docker compose up --build -d
 - Backend API: `http://localhost:5000/api/status`
 
 ### 2. Backend Deployment on Render (`render.yaml`)
-- Configured via [render.yaml](file:///c:/Users/nidhi/OneDrive/Desktop/MediTrack/render.yaml).
+- Configured via [render.yaml](render.yaml).
 - Set `MONGODB_URI`, `CLIENT_URL` (`https://meditrack-mauve.vercel.app`), `RECEPTION_PASSWORD`, and `DOCTOR_PASSWORD` in Render Environment Variables (`JWT_SECRET` and `JWT_REFRESH_SECRET` auto-generate securely).
 
 ### 3. Frontend Deployment on Vercel (`frontend/vercel.json`)
@@ -178,3 +178,20 @@ npm --prefix frontend run build
 npm --prefix backend test
 npm --prefix backend start
 ```
+
+---
+
+## 📸 Documentation, Screenshots & CodeZero Evidence
+
+Detailed technical docs, UI screenshots, and CodeZero verification logs live in [`documentation/`](documentation/README.md):
+
+- **Technical Guide & Gallery:** [documentation/README.md](documentation/README.md)
+- **CodeZero Review Experience Log:** [documentation/CODE0_EVIDENCE.md](documentation/CODE0_EVIDENCE.md)
+
+| Screen / Evidence | Preview |
+|---|---|
+| Outpatient Booking Desk | ![Booking Desk](documentation/screenshots/booking-desk.png) |
+| Staff Login | ![Staff Login](documentation/screenshots/login.png) |
+| Receptionist Queue Console | ![Reception Console](documentation/screenshots/reception-dashboard.png) |
+| Live Public Queue Board | ![Live Queue Board](documentation/screenshots/live-queue-board.png) |
+| CodeZero VS Code Review | ![CodeZero Review](documentation/code0-evidence/01-code-review.png) |

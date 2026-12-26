@@ -1,21 +1,17 @@
 import React, { useState } from 'react';
 import { useClinic } from '../context/ClinicContext';
-import {
-  Stethoscope,
-  FileText,
-  User,
-  Plus,
-  Trash2,
-  Printer,
-  CheckCircle,
-  AlertCircle,
-  History,
-  Clock,
-  Sparkles,
-  ChevronRight,
-  Activity,
-  HeartPulse,
-} from 'lucide-react';
+import { PrescriptionPrintSlip } from '../components/doctor/PrescriptionPrintSlip';
+import { Stethoscope, Plus, Trash2, Printer, History, Activity } from 'lucide-react';
+
+const DEFAULT_FORM = {
+  diagnosis: '',
+  medicines: [
+    { medicineName: 'Paracetamol 650mg', dosage: '1-0-1', duration: '3 Days' },
+    { medicineName: 'Cetirizine 10mg', dosage: '0-0-1', duration: '5 Days' },
+  ],
+  notes: 'Adequate hydration. Avoid strenuous activities. Review in OPD after 3 days if symptoms do not improve.',
+  followUpDate: 'After 3 Days',
+};
 
 export const DoctorPortal = () => {
   const {
@@ -27,25 +23,13 @@ export const DoctorPortal = () => {
     fetchPrescriptionHistory,
     staffUser,
     loading,
-    t,
   } = useClinic();
 
   const [selectedPatient, setSelectedPatient] = useState(null);
   const [searchFilter, setSearchFilter] = useState('');
   const [patientHistory, setPatientHistory] = useState([]);
-
-  const [prescriptionForm, setPrescriptionForm] = useState({
-    diagnosis: '',
-    medicines: [
-      { medicineName: 'Paracetamol 650mg', dosage: '1-0-1', duration: '3 Days' },
-      { medicineName: 'Cetirizine 10mg', dosage: '0-0-1', duration: '5 Days' },
-    ],
-    notes: 'Adequate hydration. Avoid strenuous activities. Review in OPD after 3 days if symptoms do not improve.',
-    followUpDate: 'After 3 Days',
-  });
-
+  const [prescriptionForm, setPrescriptionForm] = useState(DEFAULT_FORM);
   const [printedPrescription, setPrintedPrescription] = useState(null);
-
   const [viewTab, setViewTab] = useState('active');
 
   const waitingForDoctor = patients
@@ -74,10 +58,7 @@ export const DoctorPortal = () => {
   const handleAddMedicineRow = () => {
     setPrescriptionForm((prev) => ({
       ...prev,
-      medicines: [
-        ...prev.medicines,
-        { medicineName: '', dosage: '1-0-1', duration: '5 Days' },
-      ],
+      medicines: [...prev.medicines, { medicineName: '', dosage: '1-0-1', duration: '5 Days' }],
     }));
   };
 
@@ -94,8 +75,7 @@ export const DoctorPortal = () => {
 
   const handleMedicineChange = (index, field, value) => {
     setPrescriptionForm((prev) => {
-      const updated = [...prev.medicines];
-      updated[index][field] = value;
+      const updated = prev.medicines.map((item, i) => (i === index ? { ...item, [field]: value } : item));
       return { ...prev, medicines: updated };
     });
   };
@@ -103,24 +83,13 @@ export const DoctorPortal = () => {
   const handleSaveAndPrint = async (e) => {
     e.preventDefault();
 
-    if (!selectedPatient) {
-      alert('Please select a patient from the queue first.');
-      return;
+    if (!selectedPatient) return alert('Please select a patient from the queue first.');
+    if (!prescriptionForm.diagnosis.trim()) return alert('Please provide a clinical diagnosis.');
+    if (prescriptionForm.medicines.some((med) => !med.medicineName.trim())) {
+      return alert('Please fill out all medicine names or remove blank rows.');
     }
 
-    if (!prescriptionForm.diagnosis.trim()) {
-      alert('Please provide a clinical diagnosis.');
-      return;
-    }
-
-    for (const med of prescriptionForm.medicines) {
-      if (!med.medicineName.trim()) {
-        alert('Please fill out all medicine names or remove blank rows.');
-        return;
-      }
-    }
-
-    const payload = {
+    const res = await savePrescription({
       patientId: selectedPatient._id,
       patientName: selectedPatient.name,
       tokenNumber: selectedPatient.tokenNumber,
@@ -130,9 +99,8 @@ export const DoctorPortal = () => {
       notes: prescriptionForm.notes.trim(),
       doctorNotes: prescriptionForm.notes.trim(),
       followUpDate: prescriptionForm.followUpDate || 'After 3 Days',
-    };
+    });
 
-    const res = await savePrescription(payload);
     if (res.success) {
       setPrintedPrescription(res.data);
       setPrescriptionForm({
@@ -165,9 +133,7 @@ export const DoctorPortal = () => {
           <button
             onClick={async () => {
               const res = await callNextPatient();
-              if (res.success && res.patient) {
-                handleSelectPatient(res.patient);
-              }
+              if (res.success && res.patient) handleSelectPatient(res.patient);
             }}
             disabled={loading}
             className="flex items-center gap-1.5 px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl text-xs font-bold transition shadow-sm"
@@ -211,15 +177,13 @@ export const DoctorPortal = () => {
               </span>
             </div>
 
-            <div className="relative">
-              <input
-                type="text"
-                value={searchFilter}
-                onChange={(e) => setSearchFilter(e.target.value)}
-                placeholder="Search patient or token..."
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-1 focus:ring-teal-500"
-              />
-            </div>
+            <input
+              type="text"
+              value={searchFilter}
+              onChange={(e) => setSearchFilter(e.target.value)}
+              placeholder="Search patient or token..."
+              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-1 focus:ring-teal-500"
+            />
 
             {waitingForDoctor.length === 0 ? (
               <div className="p-8 text-center bg-white rounded-2xl border border-dashed border-slate-200 text-slate-400 text-xs">
@@ -227,7 +191,7 @@ export const DoctorPortal = () => {
               </div>
             ) : (
               waitingForDoctor.map((p) => {
-                const isSelected = selectedPatient && selectedPatient._id === p._id;
+                const isSelected = selectedPatient?._id === p._id;
                 return (
                   <div
                     key={p._id}
@@ -298,20 +262,23 @@ export const DoctorPortal = () => {
                     <div className="text-[11px] text-slate-500 mt-0.5">
                       Symptoms: <span className="font-medium text-slate-800">{selectedPatient.symptoms}</span>
                     </div>
+                    {patientHistory.length > 0 && (
+                      <div className="text-[11px] text-blue-700 font-semibold mt-0.5">
+                        Prior Rx Visits: {patientHistory.length}
+                      </div>
+                    )}
                   </div>
                 </div>
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                    Clinical Diagnosis & Findings <span className="text-rose-500">*</span>
+                    Clinical Diagnosis &amp; Findings <span className="text-rose-500">*</span>
                   </label>
                   <input
                     type="text"
                     required
                     value={prescriptionForm.diagnosis}
-                    onChange={(e) =>
-                      setPrescriptionForm({ ...prescriptionForm, diagnosis: e.target.value })
-                    }
+                    onChange={(e) => setPrescriptionForm({ ...prescriptionForm, diagnosis: e.target.value })}
                     placeholder="e.g. Acute Upper Respiratory Tract Infection with Mild Pharyngitis"
                     className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-200 focus:border-teal-500"
                   />
@@ -344,9 +311,7 @@ export const DoctorPortal = () => {
                             required
                             placeholder="Medicine Name & Strength (e.g. Amoxicillin 500mg)"
                             value={med.medicineName}
-                            onChange={(e) =>
-                              handleMedicineChange(idx, 'medicineName', e.target.value)
-                            }
+                            onChange={(e) => handleMedicineChange(idx, 'medicineName', e.target.value)}
                             className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-teal-500"
                           />
                         </div>
@@ -357,7 +322,7 @@ export const DoctorPortal = () => {
                             onChange={(e) => handleMedicineChange(idx, 'dosage', e.target.value)}
                             className="w-full px-2.5 py-2 rounded-lg border border-slate-200 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-teal-500"
                           >
-                            <option value="1-0-1">1-0-1 (Morning & Night)</option>
+                            <option value="1-0-1">1-0-1 (Morning &amp; Night)</option>
                             <option value="1-0-0">1-0-0 (Morning Only)</option>
                             <option value="0-0-1">0-0-1 (Night Only)</option>
                             <option value="1-1-1">1-1-1 (Thrice a Day)</option>
@@ -372,9 +337,7 @@ export const DoctorPortal = () => {
                             required
                             placeholder="Duration (5 Days)"
                             value={med.duration}
-                            onChange={(e) =>
-                              handleMedicineChange(idx, 'duration', e.target.value)
-                            }
+                            onChange={(e) => handleMedicineChange(idx, 'duration', e.target.value)}
                             className="w-full px-2.5 py-2 rounded-lg border border-slate-200 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-teal-500"
                           />
                         </div>
@@ -396,14 +359,12 @@ export const DoctorPortal = () => {
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                    Special Advice & Doctor's Instructions
+                    Special Advice &amp; Doctor&apos;s Instructions
                   </label>
                   <textarea
                     rows="2"
                     value={prescriptionForm.notes}
-                    onChange={(e) =>
-                      setPrescriptionForm({ ...prescriptionForm, notes: e.target.value })
-                    }
+                    onChange={(e) => setPrescriptionForm({ ...prescriptionForm, notes: e.target.value })}
                     placeholder="Dietary instructions, precautions, rest..."
                     className="w-full px-4 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-teal-200 focus:border-teal-500"
                   />
@@ -416,9 +377,7 @@ export const DoctorPortal = () => {
                   <input
                     type="text"
                     value={prescriptionForm.followUpDate}
-                    onChange={(e) =>
-                      setPrescriptionForm({ ...prescriptionForm, followUpDate: e.target.value })
-                    }
+                    onChange={(e) => setPrescriptionForm({ ...prescriptionForm, followUpDate: e.target.value })}
                     placeholder="e.g. After 3 Days, After 1 Week, or SOS"
                     className="w-full px-4 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-teal-200 focus:border-teal-500"
                   />
@@ -426,7 +385,7 @@ export const DoctorPortal = () => {
 
                 <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-4">
                   <p className="text-xs text-slate-500 italic">
-                    Saving prescription will automatically mark patient status as <strong>'Completed'</strong>.
+                    Saving prescription will automatically mark patient status as <strong>&apos;Completed&apos;</strong>.
                   </p>
                   <button
                     type="submit"
@@ -434,7 +393,7 @@ export const DoctorPortal = () => {
                     className="px-6 py-3 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white font-bold text-xs rounded-xl shadow-lg shadow-teal-500/20 flex items-center gap-2 transition"
                   >
                     <Printer className="w-4 h-4" />
-                    Save & Generate Prescription Slip
+                    Save &amp; Generate Prescription Slip
                   </button>
                 </div>
               </form>
@@ -459,10 +418,7 @@ export const DoctorPortal = () => {
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {prescriptions.map((rx) => (
-                <div
-                  key={rx._id}
-                  className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3"
-                >
+                <div key={rx._id} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
                   <div className="flex items-center justify-between border-b pb-2">
                     <div>
                       <span className="font-mono text-xs font-black text-teal-700 bg-teal-50 px-2 py-0.5 rounded">
@@ -471,10 +427,7 @@ export const DoctorPortal = () => {
                       <h4 className="text-sm font-bold text-slate-900 mt-1">{rx.patientName}</h4>
                     </div>
                     <span className="text-[11px] text-slate-400">
-                      {new Date(rx.createdAt).toLocaleTimeString([], {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
+                      {new Date(rx.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                     </span>
                   </div>
 
@@ -499,7 +452,7 @@ export const DoctorPortal = () => {
                     className="w-full py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-lg transition flex items-center justify-center gap-1.5"
                   >
                     <Printer className="w-3.5 h-3.5" />
-                    View & Print Slip
+                    View &amp; Print Slip
                   </button>
                 </div>
               ))}
@@ -508,131 +461,7 @@ export const DoctorPortal = () => {
         </div>
       )}
 
-      {printedPrescription && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="bg-white rounded-3xl max-w-2xl w-full p-8 shadow-2xl relative">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100 mb-6 print:hidden">
-              <span className="text-xs font-extrabold text-teal-700 uppercase tracking-wider flex items-center gap-1.5">
-                <CheckCircle className="w-4 h-4 text-emerald-500" />
-                Prescription Generated Successfully
-              </span>
-              <div className="flex gap-2">
-                <button
-                  onClick={() => window.print()}
-                  className="px-4 py-1.5 bg-teal-600 text-white rounded-xl text-xs font-bold hover:bg-teal-700 flex items-center gap-1.5"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  Print Now
-                </button>
-                <button
-                  onClick={() => setPrintedPrescription(null)}
-                  className="px-3 py-1.5 bg-slate-100 text-slate-700 rounded-xl text-xs font-bold hover:bg-slate-200"
-                >
-                  Close
-                </button>
-              </div>
-            </div>
-
-            <div id="printable-prescription" className="space-y-6 text-slate-800">
-              <div className="flex items-start justify-between border-b-2 border-slate-900 pb-4">
-                <div>
-                  <h2 className="text-2xl font-black text-teal-800 tracking-tight">
-                    MediTrack PolyClinic
-                  </h2>
-                  <p className="text-xs text-slate-500 font-semibold">
-                    Civil Lines Hospital Enclave, New Delhi - 110001
-                  </p>
-                  <p className="text-xs text-slate-500">OPD Helpdesk: +91 11-23456789</p>
-                </div>
-                <div className="text-right">
-                  <h3 className="text-sm font-black text-slate-900">
-                    {printedPrescription.doctorName}
-                  </h3>
-                  <p className="text-xs text-slate-500">Regn. No: MCI-2018-98421</p>
-                  <p className="text-xs text-slate-400">Date: {new Date().toLocaleDateString()}</p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 p-3 rounded-xl border border-slate-200">
-                <div>
-                  <span className="text-slate-500 font-semibold">Patient Name:</span>{' '}
-                  <span className="font-bold">{printedPrescription.patientName}</span>
-                </div>
-                <div className="text-right">
-                  <span className="text-slate-500 font-semibold">Token No:</span>{' '}
-                  <span className="font-bold font-mono text-teal-700">
-                    {printedPrescription.tokenNumber}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-slate-500 font-semibold">Diagnosis:</span>{' '}
-                  <span className="font-bold text-rose-700">{printedPrescription.diagnosis}</span>
-                </div>
-                <div className="text-right">
-                  <span className="text-slate-500 font-semibold">Consultation Mode:</span> Regular OPD
-                </div>
-              </div>
-
-              <div className="space-y-3">
-                <div className="flex items-center gap-1.5 text-lg font-black text-teal-800">
-                  <span>℞</span>
-                  <span className="text-xs uppercase tracking-widest text-slate-400 font-bold">
-                    Prescribed Medicines
-                  </span>
-                </div>
-
-                <table className="w-full text-xs text-left border-collapse">
-                  <thead>
-                    <tr className="border-b border-slate-200 text-slate-500 uppercase tracking-wider text-[10px]">
-                      <th className="py-2">#</th>
-                      <th className="py-2">Medicine Name</th>
-                      <th className="py-2">Dosage Frequency</th>
-                      <th className="py-2">Duration</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {printedPrescription.medicines.map((m, idx) => (
-                      <tr key={idx} className="font-medium">
-                        <td className="py-2.5 text-slate-400">{idx + 1}</td>
-                        <td className="py-2.5 font-bold text-slate-900">{m.medicineName}</td>
-                        <td className="py-2.5 font-mono text-teal-800">{m.dosage}</td>
-                        <td className="py-2.5 text-slate-600">{m.duration}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="text-xs bg-teal-50/50 p-3 rounded-xl border border-teal-100">
-                <p className="font-bold text-teal-900 uppercase text-[10px] tracking-wider mb-1">
-                  General Instructions & Advice:
-                </p>
-                <p className="text-slate-700 italic">{printedPrescription.notes}</p>
-              </div>
-
-              {printedPrescription.followUpDate && (
-                <div className="flex items-center justify-between text-xs bg-slate-50 p-2.5 rounded-xl border border-slate-200">
-                  <span className="font-semibold text-slate-600">Review & Follow-up Schedule:</span>
-                  <span className="font-bold text-teal-800">{printedPrescription.followUpDate}</span>
-                </div>
-              )}
-
-              <div className="pt-12 flex justify-between items-end border-t border-slate-200">
-                <div className="text-[10px] text-slate-400">
-                  * Valid for 14 days from issue date. Computer generated prescription.
-                </div>
-                <div className="text-center">
-                  <div className="font-serif italic font-bold text-slate-800 text-sm">Dr. A. Verma</div>
-                  <div className="w-36 border-t border-slate-800 mt-1 pt-0.5 text-[10px] uppercase font-bold text-slate-600">
-                    Authorized Signatory
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      <PrescriptionPrintSlip prescription={printedPrescription} onClose={() => setPrintedPrescription(null)} />
     </div>
   );
 };
-

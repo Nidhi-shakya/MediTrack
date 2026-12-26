@@ -23,6 +23,14 @@ export const Navbar = () => {
 
   const isActive = (path) => location.pathname === path;
 
+  const navItems = [
+    { path: '/', label: t.navBook, icon: CalendarPlus },
+    { path: '/queue', label: t.navQueue, icon: Users },
+    { path: '/reception', label: t.navReception, icon: ClipboardList, activeRole: 'reception', dotClass: 'bg-emerald-500' },
+    { path: '/doctor', label: t.navDoctor, icon: Stethoscope, activeRole: 'doctor', dotClass: 'bg-blue-500' },
+    { path: '/reminders', label: t.navReminders, icon: Bell },
+  ];
+
   const handleLogout = () => {
     logoutStaff();
     navigate('/');
@@ -48,78 +56,28 @@ export const Navbar = () => {
                   OPD v2.0
                 </span>
               </span>
-              <p className="text-[11px] text-slate-500 hidden sm:block font-medium -mt-0.5">
-                {t.subBrand}
-              </p>
+              <p className="text-[11px] text-slate-500 hidden sm:block font-medium -mt-0.5">{t.subBrand}</p>
             </div>
           </Link>
 
           <nav className="hidden md:flex items-center gap-1 text-sm font-semibold">
-            <Link
-              to="/"
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg transition-colors ${
-                isActive('/')
-                  ? 'bg-teal-50 text-teal-700'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-              }`}
-            >
-              <CalendarPlus className="w-4 h-4" />
-              {t.navBook}
-            </Link>
-
-            <Link
-              to="/queue"
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg transition-colors ${
-                isActive('/queue')
-                  ? 'bg-teal-50 text-teal-700'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-              }`}
-            >
-              <Users className="w-4 h-4" />
-              {t.navQueue}
-            </Link>
-
-            <Link
-              to="/reception"
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg transition-colors ${
-                isActive('/reception')
-                  ? 'bg-teal-50 text-teal-700'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-              }`}
-            >
-              <ClipboardList className="w-4 h-4" />
-              {t.navReception}
-              {staffUser && staffUser.role === 'reception' && (
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              )}
-            </Link>
-
-            <Link
-              to="/doctor"
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg transition-colors ${
-                isActive('/doctor')
-                  ? 'bg-teal-50 text-teal-700'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-              }`}
-            >
-              <Stethoscope className="w-4 h-4" />
-              {t.navDoctor}
-              {staffUser && staffUser.role === 'doctor' && (
-                <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse" />
-              )}
-            </Link>
-
-            <Link
-              to="/reminders"
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg transition-colors ${
-                isActive('/reminders')
-                  ? 'bg-teal-50 text-teal-700'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-              }`}
-            >
-              <Bell className="w-4 h-4" />
-              {t.navReminders}
-            </Link>
+            {navItems.map(({ path, label, icon: Icon, activeRole, dotClass }) => (
+              <Link
+                key={path}
+                to={path}
+                className={`flex items-center gap-1.5 px-3 py-2 rounded-lg transition-colors ${
+                  isActive(path)
+                    ? 'bg-teal-50 text-teal-700'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                {label}
+                {activeRole && staffUser?.role === activeRole && (
+                  <span className={`w-2 h-2 rounded-full ${dotClass} animate-pulse`} />
+                )}
+              </Link>
+            ))}
           </nav>
 
           <div className="hidden md:flex items-center gap-3">
@@ -132,7 +90,11 @@ export const Navbar = () => {
                 }`}
                 title={systemStatus.database?.description}
               >
-                <span className={`w-1.5 h-1.5 rounded-full ${systemStatus.database?.connected ? 'bg-emerald-500' : 'bg-amber-500 animate-pulse'}`} />
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    systemStatus.database?.connected ? 'bg-emerald-500' : 'bg-amber-500 animate-pulse'
+                  }`}
+                />
                 {systemStatus.database?.connected ? 'Atlas Cloud' : 'In-Memory Store'}
               </span>
             )}
@@ -144,9 +106,7 @@ export const Navbar = () => {
                     <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
                     {staffUser.name}
                   </div>
-                  <div className="text-[10px] text-teal-600 uppercase font-semibold">
-                    {staffUser.role}
-                  </div>
+                  <div className="text-[10px] text-teal-600 uppercase font-semibold">{staffUser.role}</div>
                 </div>
                 <button
                   onClick={handleLogout}
@@ -181,56 +141,19 @@ export const Navbar = () => {
 
       {mobileMenuOpen && (
         <div className="md:hidden border-t border-slate-200 bg-white px-4 pt-3 pb-6 space-y-2 shadow-lg">
-          <Link
-            to="/"
-            onClick={() => setMobileMenuOpen(false)}
-            className={`flex items-center gap-2 px-3 py-2.5 rounded-lg text-sm font-semibold ${
-              isActive('/') ? 'bg-teal-50 text-teal-700' : 'text-slate-700'
-            }`}
-          >
-            <CalendarPlus className="w-4 h-4" />
-            {t.navBook}
-          </Link>
-          <Link
-            to="/queue"
-            onClick={() => setMobileMenuOpen(false)}
-            className={`flex items-center gap-2 px-3 py-2.5 rounded-lg text-sm font-semibold ${
-              isActive('/queue') ? 'bg-teal-50 text-teal-700' : 'text-slate-700'
-            }`}
-          >
-            <Users className="w-4 h-4" />
-            {t.navQueue}
-          </Link>
-          <Link
-            to="/reception"
-            onClick={() => setMobileMenuOpen(false)}
-            className={`flex items-center gap-2 px-3 py-2.5 rounded-lg text-sm font-semibold ${
-              isActive('/reception') ? 'bg-teal-50 text-teal-700' : 'text-slate-700'
-            }`}
-          >
-            <ClipboardList className="w-4 h-4" />
-            {t.navReception}
-          </Link>
-          <Link
-            to="/doctor"
-            onClick={() => setMobileMenuOpen(false)}
-            className={`flex items-center gap-2 px-3 py-2.5 rounded-lg text-sm font-semibold ${
-              isActive('/doctor') ? 'bg-teal-50 text-teal-700' : 'text-slate-700'
-            }`}
-          >
-            <Stethoscope className="w-4 h-4" />
-            {t.navDoctor}
-          </Link>
-          <Link
-            to="/reminders"
-            onClick={() => setMobileMenuOpen(false)}
-            className={`flex items-center gap-2 px-3 py-2.5 rounded-lg text-sm font-semibold ${
-              isActive('/reminders') ? 'bg-teal-50 text-teal-700' : 'text-slate-700'
-            }`}
-          >
-            <Bell className="w-4 h-4" />
-            {t.navReminders}
-          </Link>
+          {navItems.map(({ path, label, icon: Icon }) => (
+            <Link
+              key={path}
+              to={path}
+              onClick={() => setMobileMenuOpen(false)}
+              className={`flex items-center gap-2 px-3 py-2.5 rounded-lg text-sm font-semibold ${
+                isActive(path) ? 'bg-teal-50 text-teal-700' : 'text-slate-700'
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+              {label}
+            </Link>
+          ))}
 
           <div className="pt-3 border-t border-slate-200">
             {staffUser ? (
@@ -261,4 +184,3 @@ export const Navbar = () => {
     </header>
   );
 };
-
